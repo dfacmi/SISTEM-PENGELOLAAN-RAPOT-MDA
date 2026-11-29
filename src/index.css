@@ -102,7 +102,21 @@
   min-width: 18px;
 }
 
-/* Enforce consistent Arial typography across printed & exported report pages */
+/* Enforce consistent typography & block mobile Chrome font-boosting inside A4 pages */
+.a4-scale-outer,
+.a4-scale-inner,
+.rapor-a4-page {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.rapor-a4-page td,
+.rapor-a4-page th,
+.rapor-a4-page p,
+.rapor-a4-page div {
+  max-height: 999999px;
+}
+
 .rapor-document-arial,
 .rapor-document-arial *,
 .rapor-document-arial h1,

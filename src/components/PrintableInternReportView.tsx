@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Loader2, Maximize2, Minimize2, PlayCircle, Printer } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
@@ -71,6 +71,8 @@ const ScaledA4Page: React.FC<{
           width: `${A4_WIDTH_PX}px`,
           height: `${A4_HEIGHT_PX}px`,
           transform: `scale(${scale})`,
+          WebkitTextSizeAdjust: '100%',
+          textSizeAdjust: '100%',
         }}
       >
         {children}
@@ -78,6 +80,53 @@ const ScaledA4Page: React.FC<{
     </div>
   </div>
 );
+
+const AutoFitPageContent: React.FC<{
+  depsKey: string;
+  children: React.ReactNode;
+}> = ({ depsKey, children }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const content = contentRef.current;
+    if (!vp || !content) return;
+
+    const applyFit = () => {
+      content.style.transform = '';
+      content.style.transformOrigin = 'top center';
+      const availableH = vp.clientHeight;
+      const contentH = content.scrollHeight;
+      if (availableH > 0 && contentH > availableH + 2) {
+        const fitScale = Math.max(0.7, (availableH - 4) / contentH);
+        content.style.transform = `scale(${fitScale})`;
+      }
+    };
+
+    applyFit();
+    let cancelled = false;
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) applyFit();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [depsKey]);
+
+  return (
+    <div ref={viewportRef} className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
+      <div
+        ref={contentRef}
+        className="flex-1 w-full min-w-0 px-8 pt-7 pb-3 flex flex-col justify-between"
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
 
 async function waitForImagesInElement(el: HTMLElement): Promise<void> {
   const imgs = Array.from(el.querySelectorAll('img'));
@@ -255,29 +304,159 @@ function countWrappedLines(text: string, charsPerLine: number): number {
 function estimateJournalTableRowHeightPx(log: InternDailyLog): number {
   const col1Lines = 4; // Date + Sholat/Amal
   const subbabCount = Array.isArray(log.completedSubbabIds) ? log.completedSubbabIds.length : 0;
-  const col2Height = (log.divisionName ? 18 : 0) + (subbabCount > 0 ? Math.ceil(subbabCount / 2) * 14 + 10 : 18);
+  const col2Height = (log.divisionName ? 20 : 0) + (subbabCount > 0 ? Math.ceil(subbabCount / 2) * 15 + 12 : 20);
 
   const tilawahHalaman = resolveLogTilawahHalaman(log);
   let blockLinesHeight = 0;
   for (const def of INTERN_HOURLY_BLOCK_DEFS) {
     const val = (log.hourlyBlocks?.[def.key] || '').trim();
     if (!val) continue;
-    const lines = Math.max(1, countWrappedLines(val, 38));
-    blockLinesHeight += lines * 14 + 4;
+    const lines = Math.max(1, countWrappedLines(val, 32));
+    blockLinesHeight += lines * 14.5 + 5;
   }
   if ((log.kejadianPenting || '').trim()) {
-    blockLinesHeight += Math.max(1, countWrappedLines(log.kejadianPenting || '', 36)) * 14 + 14;
+    blockLinesHeight += Math.max(1, countWrappedLines(log.kejadianPenting || '', 30)) * 14.5 + 16;
   }
   if ((log.catatanPembimbing || '').trim()) {
-    blockLinesHeight += Math.max(1, countWrappedLines(log.catatanPembimbing || '', 36)) * 14 + 14;
+    blockLinesHeight += Math.max(1, countWrappedLines(log.catatanPembimbing || '', 30)) * 14.5 + 16;
   }
-  if (blockLinesHeight === 0 && tilawahHalaman === 0) blockLinesHeight = 24;
+  if (blockLinesHeight === 0 && tilawahHalaman === 0) blockLinesHeight = 26;
 
   const fotoCount = Array.isArray(log.fotoUrls) ? log.fotoUrls.filter(Boolean).slice(0, 2).length : 0;
-  const videoHeight = normalizeExternalMediaUrl(log.videoUrl) ? 28 : 0;
-  const col5Height = (fotoCount > 0 ? 64 : 0) + videoHeight;
+  const videoHeight = normalizeExternalMediaUrl(log.videoUrl) ? 30 : 0;
+  const col5Height = (fotoCount > 0 ? 66 : 0) + videoHeight;
 
-  return Math.max(col1Lines * 14 + 12, col2Height, blockLinesHeight, col5Height) + 18;
+  return Math.max(col1Lines * 14.5 + 14, col2Height, blockLinesHeight, col5Height) + 22;
+}
+
+const DIVISION_DENSITY_TIERS = [
+  {
+    containerSpacingCls: 'space-y-3.5 min-w-0',
+    tableTextCls: 'text-[10.5px] leading-[1.4]',
+    cellPadCls: 'px-2.5 py-2',
+    headPadCls: 'px-2.5 py-2',
+    noteBoxPadCls: 'px-3.5 py-2.5',
+    rowPadPx: 16,
+    linePx: 14.7,
+    gapPx: 14,
+    notePadPx: 20,
+  },
+  {
+    containerSpacingCls: 'space-y-3 min-w-0',
+    tableTextCls: 'text-[10.5px] leading-[1.36]',
+    cellPadCls: 'px-2.5 py-[6.5px]',
+    headPadCls: 'px-2.5 py-1.5',
+    noteBoxPadCls: 'px-3.5 py-2',
+    rowPadPx: 13,
+    linePx: 14.3,
+    gapPx: 12,
+    notePadPx: 16,
+  },
+  {
+    containerSpacingCls: 'space-y-2.5 min-w-0',
+    tableTextCls: 'text-[10px] leading-[1.34]',
+    cellPadCls: 'px-2.5 py-[5.5px]',
+    headPadCls: 'px-2.5 py-1.5',
+    noteBoxPadCls: 'px-3 py-1.5',
+    rowPadPx: 11,
+    linePx: 13.4,
+    gapPx: 10,
+    notePadPx: 12,
+  },
+  {
+    containerSpacingCls: 'space-y-2 min-w-0',
+    tableTextCls: 'text-[9.5px] leading-[1.28]',
+    cellPadCls: 'px-2 py-1',
+    headPadCls: 'px-2 py-1',
+    noteBoxPadCls: 'px-3 py-1.5',
+    rowPadPx: 8,
+    linePx: 12.2,
+    gapPx: 8,
+    notePadPx: 12,
+  },
+] as const;
+
+type DivisionDensityTier = (typeof DIVISION_DENSITY_TIERS)[number];
+
+function estimateDivisionLayout(
+  div: InternDivision,
+  placement: InternStudentPlacement,
+  divisionIndex: number,
+  part: 'full' | 'top' | 'targets' = 'full'
+): { chosenTier: DivisionDensityTier; fitsSinglePage: boolean } {
+  const advisorDivisionNote =
+    (placement.divisionNotes?.[div.id] || '').trim() ||
+    (divisionIndex === 0 && placement.customTarget
+      ? `Target Khusus: ${placement.customTarget}`
+      : '');
+
+  const includeTop = part === 'full' || part === 'top';
+  const includeTargets = part === 'full' || part === 'targets';
+
+  const jadwalLines = includeTop
+    ? Math.max(
+        1,
+        div.jadwalMateri.reduce((sum, jm) => {
+          const pLines = Math.max(1, countWrappedLines(jm.periode || '-', 28));
+          const mLines = Math.max(1, countWrappedLines(jm.materi || '-', 56));
+          return sum + Math.max(pLines, mLines);
+        }, 0)
+      )
+    : 0;
+
+  const subbabLines = includeTop
+    ? Math.max(
+        1,
+        div.subbabs.reduce((sum, sb) => {
+          const nLines = Math.max(1, countWrappedLines(sb.nama || '-', 23));
+          const tLines = Math.max(1, countWrappedLines(sb.tugasUtama || '-', 60));
+          return sum + Math.max(nLines, tLines);
+        }, 0)
+      )
+    : 0;
+
+  const targetLines = includeTargets
+    ? Math.max(
+        1,
+        div.targetHasil.reduce((sum, tgt, tIdx) => {
+          const real = placement.targetRealizations?.[getInternTargetKey(div.id, tIdx)];
+          const tLines = Math.max(1, countWrappedLines(tgt || '-', 47));
+          const realTextLines = countWrappedLines(real?.realisasi || '', 38);
+          const catatanTextLines = (real?.catatanPembimbing || '').trim()
+            ? countWrappedLines(`Catatan: ${real?.catatanPembimbing}`, 38)
+            : 0;
+          const rTotalLines = Math.max(1, realTextLines + catatanTextLines);
+          return sum + Math.max(tLines, rTotalLines);
+        }, 0)
+      )
+    : 0;
+
+  const noteLines = includeTop ? Math.max(1, countWrappedLines(advisorDivisionNote || '-', 80)) : 0;
+
+  const totalDivisionRows =
+    (includeTop ? Math.max(1, div.jadwalMateri.length) + Math.max(1, div.subbabs.length) : 0) +
+    (includeTargets ? Math.max(1, div.targetHasil.length) : 0);
+  const totalTableLines = jadwalLines + subbabLines + targetLines;
+
+  const sectionCount = (includeTop ? 2 : 0) + (includeTargets ? 1 : 0);
+  const gapCount = includeTop ? (includeTargets ? 4 : 3) : 1;
+  const maxDivisionContentPx = 885;
+
+  const matchedTier = DIVISION_DENSITY_TIERS.find((tier) => {
+    const estPx =
+      84 +
+      sectionCount * (18 + 27) +
+      tier.gapPx * gapCount +
+      (includeTop ? tier.notePadPx + noteLines * tier.linePx : 0) +
+      totalDivisionRows * tier.rowPadPx +
+      totalTableLines * tier.linePx;
+    return estPx <= maxDivisionContentPx;
+  });
+
+  return {
+    chosenTier: matchedTier || DIVISION_DENSITY_TIERS[DIVISION_DENSITY_TIERS.length - 1],
+    fitsSinglePage: Boolean(matchedTier),
+  };
 }
 
 interface InternPageSpec {
@@ -285,17 +464,19 @@ interface InternPageSpec {
   logs: InternDailyLog[];
   division?: InternDivision;
   divisionIndex?: number;
+  divisionPart?: 'full' | 'top' | 'targets';
   showSignature: boolean;
 }
 
 function buildInternPdfPages(
   logs: InternDailyLog[],
   itemsCount: number,
-  relevantDivisions: InternDivision[]
+  relevantDivisions: InternDivision[],
+  placement: InternStudentPlacement
 ): InternPageSpec[] {
-  const fullMatrixOnPage1 = itemsCount <= 10;
-  const pageBudget = 920;
-  const signatureNeededPx = 175;
+  const fullMatrixOnPage1 = itemsCount <= 9;
+  const pageBudget = 800;
+  const signatureNeededPx = 185;
 
   const pages: InternPageSpec[] = [
     {
@@ -305,7 +486,7 @@ function buildInternPdfPages(
     },
   ];
 
-  // If custom tracker has >10 items, place both halves (1-15 & 16-30/31) together on Page 2
+  // If custom tracker has >9 items, place both halves (1-15 & 16-30/31) together on Page 2
   if (!fullMatrixOnPage1) {
     pages.push({
       type: 'matrix_full',
@@ -314,15 +495,36 @@ function buildInternPdfPages(
     });
   }
 
-  // Strictly 1 Division = 1 A4 Page
+  // 1 Division = 1 A4 Page normally; auto-split across 2 pages if content/notes exceed 1 A4 sheet
   relevantDivisions.forEach((div, idx) => {
-    pages.push({
-      type: 'lpj_division',
-      logs: [],
-      division: div,
-      divisionIndex: idx,
-      showSignature: false,
-    });
+    const { fitsSinglePage } = estimateDivisionLayout(div, placement, idx, 'full');
+    if (fitsSinglePage) {
+      pages.push({
+        type: 'lpj_division',
+        logs: [],
+        division: div,
+        divisionIndex: idx,
+        divisionPart: 'full',
+        showSignature: false,
+      });
+    } else {
+      pages.push({
+        type: 'lpj_division',
+        logs: [],
+        division: div,
+        divisionIndex: idx,
+        divisionPart: 'top',
+        showSignature: false,
+      });
+      pages.push({
+        type: 'lpj_division',
+        logs: [],
+        division: div,
+        divisionIndex: idx,
+        divisionPart: 'targets',
+        showSignature: false,
+      });
+    }
   });
 
   // All Daily Journal records placed AFTER all division pages
@@ -336,10 +538,10 @@ function buildInternPdfPages(
   }
 
   let currentLogs: InternDailyLog[] = [];
-  let usedPx = 40; // Section pill + table header
+  let usedPx = 44; // Section pill + table header
 
   for (const log of logs) {
-    const rowH = Math.min(pageBudget - 45, estimateJournalTableRowHeightPx(log));
+    const rowH = Math.min(pageBudget - 48, estimateJournalTableRowHeightPx(log));
     if (currentLogs.length > 0 && usedPx + rowH > pageBudget) {
       pages.push({
         type: 'journal',
@@ -347,7 +549,7 @@ function buildInternPdfPages(
         showSignature: false,
       });
       currentLogs = [log];
-      usedPx = 40 + rowH;
+      usedPx = 44 + rowH;
     } else {
       currentLogs.push(log);
       usedPx += rowH;
@@ -485,13 +687,13 @@ const MatrixBlockTable: React.FC<{
         <tr className="bg-[#5E746C] text-white">
           <th
             rowSpan={2}
-            className="border border-slate-400 px-1 py-1.5 text-center font-bold w-[26px]"
+            className="border border-slate-400 px-1 py-1.5 text-center font-bold w-[24px]"
           >
             No
           </th>
           <th
             rowSpan={2}
-            className="border border-slate-400 px-2.5 py-1.5 text-left font-bold w-[216px]"
+            className="border border-slate-400 px-2.5 py-1.5 text-left font-bold w-[224px]"
           >
             Kegiatan Ibadah &amp; Amal
           </th>
@@ -503,7 +705,7 @@ const MatrixBlockTable: React.FC<{
           </th>
           <th
             rowSpan={2}
-            className="border border-slate-400 px-1 py-1.5 text-center font-bold w-[90px] leading-tight"
+            className="border border-slate-400 px-1 py-1.5 text-center font-bold w-[86px] leading-tight"
           >
             {summaryHeaderLabel}
           </th>
@@ -741,8 +943,14 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
 
   const pages = useMemo(
-    () => buildInternPdfPages(studentLogs, trackerItems.length, relevantDivInfo.divisions),
-    [studentLogs, trackerItems.length, relevantDivInfo.divisions]
+    () =>
+      buildInternPdfPages(
+        studentLogs,
+        trackerItems.length,
+        relevantDivInfo.divisions,
+        studentPlacement
+      ),
+    [studentLogs, trackerItems.length, relevantDivInfo.divisions, studentPlacement]
   );
 
   if (!student) {
@@ -991,7 +1199,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
 
   const daysInSelectedMonth = getDaysInYearMonth(selectedMatrixMonth);
-  const fullMatrixOnPage1 = trackerItems.length <= 10;
+  const fullMatrixOnPage1 = trackerItems.length <= 9;
   const activeRatioPct = Math.min(
     100,
     Math.round((stats.totalDays / Math.max(1, relevantDivInfo.targetDaysTotal)) * 100)
@@ -1010,8 +1218,8 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
         : '-';
 
   const matrixRowPadClass = fullMatrixOnPage1
-    ? trackerItems.length >= 10
-      ? 'py-1'
+    ? trackerItems.length >= 9
+      ? 'py-[4.5px]'
       : 'py-1.5'
     : 'py-2';
 
@@ -1164,15 +1372,17 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                 ref={(el) => {
                   pageRefs.current[idx] = el;
                 }}
-                className="a4-page rapor-a4-page relative w-[210mm] h-[297mm] mx-auto bg-white text-[#1e293b] flex flex-col justify-between overflow-hidden"
+                className="a4-page rapor-a4-page relative w-[794px] h-[1123px] print:w-[210mm] print:h-[297mm] mx-auto bg-white text-[#1e293b] flex flex-col justify-between overflow-hidden"
                 style={{
                   backgroundColor: '#FFFFFF',
                   fontFamily: PDF_FONT_FAMILY,
                 }}
               >
-                {/* Page Main Body (safe pb-3 buffer above official gradient footer) */}
-                <div className="px-8 pt-7 pb-3 flex-1 flex flex-col justify-between min-w-0">
-                  <div className="space-y-3.5 min-w-0">
+                {/* Page Main Body with automatic mobile overflow protection above official gradient footer */}
+                <AutoFitPageContent
+                  depsKey={`${pageNum}-${totalPages}-${student.id}-${selectedMatrixMonth}-${activeScale}-${page.type}-${page.division?.id || ''}-${page.divisionPart || ''}-${page.logs.length}`}
+                >
+                    <div className="space-y-3.5 min-w-0">
                     {/* Sub-header persis gaya Rapor Santri Hal. 2–4 dengan ruang kop lega */}
                     <div className="flex items-center justify-between gap-4 pb-3.5 border-b-[1.5px] border-slate-300">
                       <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
@@ -1381,12 +1591,15 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                       </div>
                     )}
 
-                    {/* ================= PAGE 2 (KHUSUS JIKA ITEM IBADAH > 10): MATRIKS 1 BULAN PENUH ================= */}
+                    {/* ================= PAGE 2 (KHUSUS JIKA ITEM IBADAH > 9): MATRIKS 1 BULAN PENUH ================= */}
                     {page.type === 'matrix_full' && <FullMonthMatrixSection />}
 
-                    {/* ================= 1 DIVISI = 1 HALAMAN A4 (RAPAT & NATURAL TANPA PEREGANGAN PAKSA) ================= */}
+                    {/* ================= LAPORAN PER DIVISI (1 HALAMAN A4 ATAU AUTO-LANJUTAN BILA CATATAN/BARIS PANJANG) ================= */}
                     {page.type === 'lpj_division' && page.division && (() => {
                       const div = page.division;
+                      const part = page.divisionPart || 'full';
+                      const showTopSections = part === 'full' || part === 'top';
+                      const showTargetSection = part === 'full' || part === 'targets';
                       const compItem = competenceSummary.divisions.find(
                         (item) => item.division.id === div.id
                       );
@@ -1409,109 +1622,12 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           ? `Target Khusus: ${studentPlacement.customTarget}`
                           : '');
 
-                      const jadwalLines = Math.max(
-                        1,
-                        div.jadwalMateri.reduce((sum, jm) => {
-                          const pLines = Math.max(1, countWrappedLines(jm.periode || '-', 32));
-                          const mLines = Math.max(1, countWrappedLines(jm.materi || '-', 64));
-                          return sum + Math.max(pLines, mLines);
-                        }, 0)
+                      const { chosenTier } = estimateDivisionLayout(
+                        div,
+                        studentPlacement,
+                        page.divisionIndex ?? 0,
+                        part
                       );
-                      const subbabLines = Math.max(
-                        1,
-                        div.subbabs.reduce((sum, sb) => {
-                          const nLines = Math.max(1, countWrappedLines(sb.nama || '-', 26));
-                          const tLines = Math.max(1, countWrappedLines(sb.tugasUtama || '-', 68));
-                          return sum + Math.max(nLines, tLines);
-                        }, 0)
-                      );
-                      const targetLines = Math.max(
-                        1,
-                        div.targetHasil.reduce((sum, tgt, tIdx) => {
-                          const real =
-                            studentPlacement.targetRealizations?.[getInternTargetKey(div.id, tIdx)];
-                          const tLines = Math.max(1, countWrappedLines(tgt || '-', 54));
-                          const realTextLines = countWrappedLines(real?.realisasi || '', 44);
-                          const catatanTextLines = (real?.catatanPembimbing || '').trim()
-                            ? countWrappedLines(`Catatan: ${real?.catatanPembimbing}`, 44)
-                            : 0;
-                          const rTotalLines = Math.max(1, realTextLines + catatanTextLines);
-                          return sum + Math.max(tLines, rTotalLines);
-                        }, 0)
-                      );
-                      const noteLines = Math.max(
-                        1,
-                        countWrappedLines(advisorDivisionNote || '-', 90)
-                      );
-
-                      const totalDivisionRows =
-                        Math.max(1, div.jadwalMateri.length) +
-                        Math.max(1, div.subbabs.length) +
-                        Math.max(1, div.targetHasil.length);
-                      const totalTableLines = jadwalLines + subbabLines + targetLines;
-
-                      const densityTiers = [
-                        {
-                          containerSpacingCls: 'space-y-3.5 min-w-0',
-                          tableTextCls: 'text-[10.5px] leading-[1.4]',
-                          cellPadCls: 'px-2.5 py-2',
-                          headPadCls: 'px-2.5 py-2',
-                          noteBoxPadCls: 'px-3.5 py-2.5',
-                          rowPadPx: 16,
-                          linePx: 14.7,
-                          gapPx: 14,
-                          notePadPx: 20,
-                        },
-                        {
-                          containerSpacingCls: 'space-y-3 min-w-0',
-                          tableTextCls: 'text-[10.5px] leading-[1.36]',
-                          cellPadCls: 'px-2.5 py-[6.5px]',
-                          headPadCls: 'px-2.5 py-1.5',
-                          noteBoxPadCls: 'px-3.5 py-2',
-                          rowPadPx: 13,
-                          linePx: 14.3,
-                          gapPx: 12,
-                          notePadPx: 16,
-                        },
-                        {
-                          containerSpacingCls: 'space-y-2.5 min-w-0',
-                          tableTextCls: 'text-[10px] leading-[1.34]',
-                          cellPadCls: 'px-2.5 py-[5.5px]',
-                          headPadCls: 'px-2.5 py-1.5',
-                          noteBoxPadCls: 'px-3 py-1.5',
-                          rowPadPx: 11,
-                          linePx: 13.4,
-                          gapPx: 10,
-                          notePadPx: 12,
-                        },
-                        {
-                          containerSpacingCls: 'space-y-2 min-w-0',
-                          tableTextCls: 'text-[9.5px] leading-[1.28]',
-                          cellPadCls: 'px-2 py-1',
-                          headPadCls: 'px-2 py-1',
-                          noteBoxPadCls: 'px-3 py-1.5',
-                          rowPadPx: 8,
-                          linePx: 12.2,
-                          gapPx: 8,
-                          notePadPx: 12,
-                        },
-                      ];
-
-                      const maxDivisionContentPx = 925;
-                      const chosenTier =
-                        densityTiers.find((tier) => {
-                          const estPx =
-                            82 +
-                            54 +
-                            81 +
-                            tier.gapPx * 4 +
-                            tier.notePadPx +
-                            noteLines * tier.linePx +
-                            totalDivisionRows * tier.rowPadPx +
-                            totalTableLines * tier.linePx;
-                          return estPx <= maxDivisionContentPx;
-                        }) || densityTiers[densityTiers.length - 1];
-
                       const {
                         containerSpacingCls,
                         tableTextCls,
@@ -1531,6 +1647,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                               >
                                 LAPORAN DIVISI {(page.divisionIndex ?? 0) + 1} /{' '}
                                 {relevantDivInfo.divisions.length}
+                                {part === 'targets' ? ' (LANJUTAN)' : ''}
                               </div>
                               <div className="text-[13.5px] font-bold text-slate-950 leading-tight break-words">
                                 {div.nama}
@@ -1567,8 +1684,10 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                             </div>
                           </div>
 
-                          {/* 2) Tahap Pembelajaran & Progres Materi */}
-                          <div className="space-y-1 min-w-0">
+                          {showTopSections && (
+                            <>
+                              {/* 2) Tahap Pembelajaran & Progres Materi */}
+                              <div className="space-y-1 min-w-0">
                             <div className="text-[10.5px] font-bold text-slate-900">
                               Tahap Pembelajaran &amp; Progres Materi
                             </div>
@@ -1751,8 +1870,11 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                               </tbody>
                             </table>
                           </div>
+                            </>
+                          )}
 
                           {/* 5) B. Target Hasil PKL */}
+                          {showTargetSection && (
                           <div className="space-y-1 min-w-0">
                             <div className="text-[10.5px] font-bold text-slate-900">
                               B. Target Hasil PKL
@@ -1849,6 +1971,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                               </tbody>
                             </table>
                           </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -2072,7 +2195,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
 
                   {/* Signature Block on Final Page */}
                   {page.showSignature && <SignatureBlock />}
-                </div>
+                </AutoFitPageContent>
 
                 {/* MDA Gradient Footer Bar */}
                 <MdaInternFooter pageNum={pageNum} totalPages={totalPages} />
