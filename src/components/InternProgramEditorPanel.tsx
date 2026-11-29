@@ -1007,12 +1007,12 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                       />
                     </div>
                     <div className="sm:col-span-6">
-                      <input
-                        type="text"
+                      <textarea
+                        rows={2}
                         value={newSubbabTugas}
                         onChange={(e) => setNewSubbabTugas(e.target.value)}
-                        placeholder="Tugas utama..."
-                        className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
+                        placeholder="Tugas utama subbab..."
+                        className="w-full px-3 py-2 text-base sm:text-sm leading-relaxed bg-white border border-slate-200 rounded-xl resize-y"
                       />
                     </div>
                     <div className="sm:col-span-2 flex gap-1.5">
@@ -1081,8 +1081,8 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                                   />
                                 </td>
                                 <td className="py-2 px-3 align-top">
-                                  <input
-                                    type="text"
+                                  <textarea
+                                    rows={2}
                                     value={sb.tugasUtama}
                                     onChange={(e) =>
                                       updateDivision(activeDivision.id, (d) => ({
@@ -1094,7 +1094,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                                         ),
                                       }))
                                     }
-                                    className="w-full h-10 px-2.5 py-1 text-base sm:text-sm bg-white border border-emerald-300 rounded-lg"
+                                    className="w-full px-2.5 py-2 text-base sm:text-sm leading-relaxed bg-white border border-emerald-300 rounded-lg resize-y"
                                   />
                                 </td>
                                 <td className="py-2 px-3 text-right align-top">
@@ -1109,10 +1109,10 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                               </>
                             ) : (
                               <>
-                                <td className="py-2.5 px-3 font-bold text-slate-900 align-top">
+                                <td className="py-2.5 px-3 font-bold text-slate-900 align-top break-words">
                                   {sb.nama}
                                 </td>
-                                <td className="py-2.5 px-3 text-slate-600 leading-relaxed align-top">
+                                <td className="py-2.5 px-3 text-slate-600 leading-relaxed align-top break-words">
                                   {sb.tugasUtama || '—'}
                                 </td>
                                 {canManage && (
@@ -1181,12 +1181,12 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                         placeholder="Periode (misal: Minggu 1)"
                         className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-lg"
                       />
-                      <input
-                        type="text"
+                      <textarea
+                        rows={2}
                         value={newJadwalMateri}
                         onChange={(e) => setNewJadwalMateri(e.target.value)}
-                        placeholder="Materi pembelajaran..."
-                        className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                        placeholder="Materi pembelajaran lengkap (otomatis membungkus ke baris baru)..."
+                        className="w-full px-3 py-2 text-base sm:text-sm leading-relaxed bg-slate-50 border border-slate-200 rounded-lg resize-y"
                       />
                       <div className="flex justify-end gap-1.5">
                         <button
@@ -1248,8 +1248,8 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                                 }
                                 className="w-full h-9 px-2.5 text-base sm:text-xs font-bold bg-slate-50 border border-emerald-300 rounded-lg"
                               />
-                              <input
-                                type="text"
+                              <textarea
+                                rows={2}
                                 value={jm.materi}
                                 onChange={(e) =>
                                   updateDivision(activeDivision.id, (d) => ({
@@ -1261,13 +1261,14 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                                     ),
                                   }))
                                 }
-                                className="w-full h-9 px-2.5 text-base sm:text-xs bg-slate-50 border border-emerald-300 rounded-lg"
+                                placeholder="Materi pembelajaran..."
+                                className="w-full px-2.5 py-2 text-base sm:text-sm leading-relaxed bg-slate-50 border border-emerald-300 rounded-lg resize-y"
                               />
                               <div className="flex justify-end">
                                 <button
                                   type="button"
                                   onClick={() => setEditingJadwalId(null)}
-                                  className="px-3 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
                                 >
                                   Selesai
                                 </button>
@@ -1275,7 +1276,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                             </div>
                           ) : (
                             <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 leading-relaxed">
+                              <div className="min-w-0 leading-relaxed break-words">
                                 <span className="font-bold text-emerald-800">{jm.periode}: </span>
                                 <span className="text-slate-700">{jm.materi}</span>
                               </div>
@@ -1330,13 +1331,13 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                   </div>
 
                   {showAddTarget && canManage && (
-                    <div className="p-2.5 rounded-xl bg-white border border-emerald-200 flex gap-2">
-                      <input
-                        type="text"
+                    <div className="p-2.5 rounded-xl bg-white border border-emerald-200 flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
+                      <textarea
+                        rows={2}
                         value={newTargetText}
                         onChange={(e) => setNewTargetText(e.target.value)}
-                        placeholder="Target hasil baru..."
-                        className="flex-1 min-w-0 h-10 px-3 py-1.5 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                        placeholder="Target hasil baru (otomatis membungkus baris)..."
+                        className="flex-1 min-w-0 px-3 py-2 text-base sm:text-sm leading-relaxed bg-slate-50 border border-slate-200 rounded-lg resize-y"
                       />
                       <button
                         type="button"
@@ -1349,7 +1350,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                           setNewTargetText('');
                           setShowAddTarget(false);
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0"
+                        className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0"
                       >
                         Simpan
                       </button>
@@ -1365,9 +1366,9 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                           className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm"
                         >
                           {isEditing ? (
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="text"
+                            <div className="space-y-2">
+                              <textarea
+                                rows={2}
                                 value={tgt}
                                 onChange={(e) =>
                                   updateDivision(activeDivision.id, (d) => ({
@@ -1377,19 +1378,21 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                                     ),
                                   }))
                                 }
-                                className="flex-1 min-w-0 h-9 px-2.5 text-base sm:text-xs bg-slate-50 border border-emerald-300 rounded-lg"
+                                className="w-full px-2.5 py-2 text-base sm:text-sm leading-relaxed bg-slate-50 border border-emerald-300 rounded-lg resize-y"
                               />
-                              <button
-                                type="button"
-                                onClick={() => setEditingTargetIdx(null)}
-                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0"
-                              >
-                                Selesai
-                              </button>
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTargetIdx(null)}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold shrink-0"
+                                >
+                                  Selesai
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 leading-relaxed">
+                              <div className="min-w-0 leading-relaxed break-words">
                                 <span className="font-bold text-emerald-700 mr-1.5 tabular-nums">
                                   {tIdx + 1}.
                                 </span>
@@ -1682,6 +1685,63 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                     </span>
                   </div>
 
+                  {div.jadwalMateri.length > 0 && (
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+                      <div className="text-xs font-bold text-slate-700 flex items-center justify-between gap-2">
+                        <span>Progres Jadwal Pembelajaran / Materi (Opsional — LPJ)</span>
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          {(targetModalPlacement.completedJadwalIds || []).filter((id) =>
+                            div.jadwalMateri.some((jm) => jm.id === id)
+                          ).length}{' '}
+                          / {div.jadwalMateri.length} tahap diceklis
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {div.jadwalMateri.map((jm) => {
+                          const checked = (targetModalPlacement.completedJadwalIds || []).includes(
+                            jm.id
+                          );
+                          return (
+                            <label
+                              key={`modal-jm-${jm.id}`}
+                              className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? 'bg-[#E8FAF3] border-emerald-300 text-emerald-950'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={!canManagePlacements}
+                                checked={checked}
+                                onChange={(e) => {
+                                  const isChecked = e.target.checked;
+                                  updateDraftPlacement(targetModalStudent.id, (cur) => {
+                                    const prevIds = Array.isArray(cur.completedJadwalIds)
+                                      ? cur.completedJadwalIds
+                                      : [];
+                                    const nextIds = isChecked
+                                      ? Array.from(new Set([...prevIds, jm.id]))
+                                      : prevIds.filter((id) => id !== jm.id);
+                                    return {
+                                      ...cur,
+                                      completedJadwalIds: nextIds,
+                                    };
+                                  });
+                                }}
+                                className="mt-0.5 w-4 h-4 accent-emerald-600 rounded shrink-0"
+                              />
+                              <span className="min-w-0 leading-snug break-words">
+                                <strong className="text-emerald-900">{jm.periode}: </strong>
+                                {jm.materi}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-2.5">
                     {div.targetHasil.map((targetLabel, tIdx) => {
                       const tKey = getInternTargetKey(div.id, tIdx);
@@ -1696,7 +1756,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                           key={tKey}
                           className="p-3 rounded-xl bg-white border border-slate-200 space-y-2"
                         >
-                          <div className="text-xs sm:text-sm font-bold text-slate-900">
+                          <div className="text-xs sm:text-sm font-bold text-slate-900 break-words">
                             {tIdx + 1}. {targetLabel}
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">

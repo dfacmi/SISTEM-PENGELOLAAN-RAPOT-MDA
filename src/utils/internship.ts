@@ -558,6 +558,9 @@ export function cloneStudentPlacements(
       divisionIds: Array.isArray(val.divisionIds) ? [...val.divisionIds] : [],
       teamName: val.teamName ? String(val.teamName) : '',
       customTarget: val.customTarget ? String(val.customTarget) : '',
+      completedJadwalIds: Array.isArray(val.completedJadwalIds)
+        ? [...val.completedJadwalIds]
+        : [],
       targetRealizations,
       updatedAt: val.updatedAt ? String(val.updatedAt) : undefined,
     };
@@ -659,6 +662,15 @@ export function sanitizeInternProgramConfig(
         : [];
       const teamName = entry.teamName ? String(entry.teamName).trim().slice(0, 80) : '';
       const customTarget = entry.customTarget ? String(entry.customTarget).trim().slice(0, 400) : '';
+      const completedJadwalIds = Array.isArray(entry.completedJadwalIds)
+        ? Array.from(
+            new Set(
+              entry.completedJadwalIds
+                .map((id) => String(id || '').trim().slice(0, 80))
+                .filter((id) => id.length > 0)
+            )
+          ).slice(0, 100)
+        : [];
       const targetRealizations: Record<string, InternTargetRealization> = {};
       if (entry.targetRealizations && typeof entry.targetRealizations === 'object') {
         for (const [tKey, tVal] of Object.entries(entry.targetRealizations)) {
@@ -684,6 +696,7 @@ export function sanitizeInternProgramConfig(
         divisionIds.length > 0 ||
         teamName ||
         customTarget ||
+        completedJadwalIds.length > 0 ||
         Object.keys(targetRealizations).length > 0
       ) {
         studentPlacements[sid] = {
@@ -691,6 +704,7 @@ export function sanitizeInternProgramConfig(
           divisionIds,
           ...(teamName ? { teamName } : {}),
           ...(customTarget ? { customTarget } : {}),
+          ...(completedJadwalIds.length > 0 ? { completedJadwalIds } : {}),
           ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
           ...(entry.updatedAt ? { updatedAt: String(entry.updatedAt) } : {}),
         };
@@ -742,6 +756,9 @@ export function getStudentPlacement(
     divisionIds: Array.isArray(existing.divisionIds) ? existing.divisionIds : [],
     teamName: existing.teamName || '',
     customTarget: existing.customTarget || '',
+    completedJadwalIds: Array.isArray(existing.completedJadwalIds)
+      ? existing.completedJadwalIds
+      : [],
     targetRealizations: existing.targetRealizations || {},
     updatedAt: existing.updatedAt,
   };
