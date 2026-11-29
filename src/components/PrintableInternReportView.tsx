@@ -476,7 +476,7 @@ function buildInternPdfPages(
 ): InternPageSpec[] {
   const fullMatrixOnPage1 = itemsCount <= 9;
   const pageBudget = 800;
-  const signatureNeededPx = 185;
+  const signatureNeededPx = 210;
 
   const pages: InternPageSpec[] = [
     {
@@ -1154,18 +1154,20 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
           })}
         </span>
       </div>
-      <div className="px-4 py-2.5 grid grid-cols-3 gap-4 text-center text-[10.5px] text-[#1e293b]">
-        <div className="flex flex-col items-center justify-between min-h-[86px]">
+      <div className="px-4 py-3 grid grid-cols-3 gap-4 text-center text-[10.5px] text-[#1e293b]">
+        <div className="flex flex-col items-center justify-between min-h-[112px]">
           <div className="text-slate-600">Santri Peserta Magang,</div>
-          <div className="pt-7">
+          <div className="flex flex-col items-center">
+            <div className="h-16 w-[160px]" />
             <div className="font-bold text-slate-900 underline">{student.nama}</div>
             <div className="text-[9.5px] text-slate-500">ID: {student.nisnMda}</div>
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-between min-h-[86px]">
+        <div className="flex flex-col items-center justify-between min-h-[112px]">
           <div className="text-slate-600">Pembimbing Magang / Wali Kelas,</div>
-          <div className="pt-7">
+          <div className="flex flex-col items-center">
+            <div className="h-16 w-[160px]" />
             <div className="font-bold text-slate-900 underline">
               {profile?.pembimbingNama || student.waliKelasNama || 'Pembimbing Magang'}
             </div>
@@ -1173,25 +1175,26 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-between min-h-[86px]">
+        <div className="flex flex-col items-center justify-between min-h-[112px]">
           <div>
             <div className="text-slate-600">Mengetahui,</div>
             <div className="font-semibold text-slate-800">Kepala Unit MDA</div>
           </div>
           <div className="flex flex-col items-center">
-            {activePeriod?.ttdKepalaUnitUrl ? (
-              <img
-                src={activePeriod.ttdKepalaUnitUrl}
-                alt="TTD Kepala Unit"
-                referrerPolicy="no-referrer"
-                className="h-9 object-contain mb-1"
-              />
-            ) : (
-              <div className="h-9" />
-            )}
+            <div className="h-16 w-[160px] flex items-center justify-center mb-1">
+              {activePeriod?.ttdKepalaUnitUrl && (
+                <img
+                  src={normalizeDisplayImageUrl(activePeriod.ttdKepalaUnitUrl)}
+                  alt="TTD Kepala Unit"
+                  referrerPolicy="no-referrer"
+                  className="max-h-16 max-w-[160px] w-auto h-auto object-contain mix-blend-multiply"
+                />
+              )}
+            </div>
             <div className="font-bold text-slate-900 underline">
               {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'}
             </div>
+            <div className="text-[9.5px] text-slate-500">Kepala Unit</div>
           </div>
         </div>
       </div>

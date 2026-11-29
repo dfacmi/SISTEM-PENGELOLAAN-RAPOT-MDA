@@ -202,6 +202,195 @@ export async function processLogoImageToDataUrl(
   });
 }
 
+function cropAndCleanSignatureImage(
+  img: HTMLImageElement,
+  maxWidth = 440
+): { dataUrl: string; blob: Blob | null } {
+  const srcW = Math.max(1, img.naturalWidth || img.width);
+  const srcH = Math.max(1, img.naturalHeight || img.height);
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = srcW;
+  srcCanvas.height = srcH;
+  const srcCtx = srcCanvas.getContext('2d');
+  if (!srcCtx) return { dataUrl: '', blob: null };
+
+  srcCtx.drawImage(img, 0, 0, srcW, srcH);
+
+  let minX = srcW;
+  let minY = srcH;
+  let maxX = 0;
+  let maxY = 0;
+  let hasInk = false;
+
+  try {
+    const imgData = srcCtx.getImageData(0, 0, srcW, srcH);
+    const data = imgData.data;
+
+    for (let y = 0; y < srcH; y++) {
+      for (let x = 0; x < srcW; x++) {
+        const idx = (y * srcW + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        if (a <= 20) continue;
+
+        const isNearWhite = r > 228 && g > 228 && b > 228;
+        if (!isNearWhite) {
+          hasInk = true;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        } else {
+          // Make near-white paper background transparent for clean blending
+          data[idx + 3] = 0;
+        }
+      }
+    }
+
+    if (hasInk) {
+      srcCtx.putImageData(imgData, 0, 0);
+    }
+  } catch {
+    hasInk = false;
+  }
+
+  const pad = hasInk ? Math.max(4, Math.round(Math.max(maxX - minX, maxY - minY) * 0.04)) : 0;
+  const cropX = hasInk ? Math.max(0, minX - pad) : 0;
+  const cropY = hasInk ? Math.max(0, minY - pad) : 0;
+  const cropW = hasInk ? Math.min(srcW - cropX, maxX - minX + 1 + pad * 2) : srcW;
+  const cropH = hasInk ? Math.min(srcH - cropY, maxY - minY + 1 + pad * 2) : srcH;
+
+  const targetDims = [maxWidth, 340, 260, 200];
+  let finalOut = '';
+  let finalCanvas: HTMLCanvasElement | null = null;
+
+  for (const dim of targetDims) {
+    const scale = Math.min(1, dim / Math.max(cropW, cropH));
+    const outW = Math.max(1, Math.round(cropW * scale));
+    const outH = Math.max(1, Math.round(cropH * scale));
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const outCtx = outCanvas.getContext('2d');
+    if (!outCtx) continue;
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = 'high';
+    outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+    finalOut = outCanvas.toDataURL('image/png');
+    finalCanvas = outCanvas;
+    if (finalOut.length <= 42000) {
+      break;
+    }
+  }
+
+  let blob: Blob | null = null;
+  if (finalOut.startsWith('data:')) {
+    try {
+      const comma = finalOut.indexOf(',');
+      const mime = finalOut.slice(5, comma).split(';')[0] || 'image/png';
+      const bin = atob(finalOut.slice(comma + 1));
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      blob = new Blob([arr], { type: mime });
+    } catch {
+      blob = null;
+    }
+  }
+
+  if (finalCanvas) {
+    finalCanvas.width = 0;
+    finalCanvas.height = 0;
+  }
+  srcCanvas.width = 0;
+  srcCanvas.height = 0;
+
+  return { dataUrl: finalOut, blob };
+}
+
+/**
+ * Crops excess transparent/white-paper margins around a signature file and removes
+ * light paper background so the signature fills its column cleanly.
+ */
+export async function processSignatureImageToDataUrl(
+  file: File,
+  maxWidth = 440
+): Promise<{ dataUrl: string; croppedFile: File | null }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file tanda tangan.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar tanda tangan tidak didukung.'));
+      img.onload = () => {
+        const { dataUrl, blob } = cropAndCleanSignatureImage(img, maxWidth);
+        const croppedFile =
+          blob && dataUrl
+            ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '_ttd.png', {
+                type: 'image/png',
+              })
+            : null;
+        resolve({ dataUrl, croppedFile });
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Auto-trims white/transparent margins on an already uploaded signature URL or DataURL.
+ */
+export async function trimSignatureSourceToDataUrl(
+  rawUrl: string,
+  maxWidth = 440
+): Promise<{ dataUrl: string; croppedFile: File | null }> {
+  const cleanUrl = normalizeDisplayImageUrl(rawUrl);
+  if (!cleanUrl) {
+    throw new Error('URL tanda tangan masih kosong.');
+  }
+
+  let dataSrc = cleanUrl;
+  if (/^https?:\/\//i.test(cleanUrl)) {
+    let res: Response | null = null;
+    try {
+      res = await fetch(`/api/image-proxy?url=${encodeURIComponent(cleanUrl)}`);
+      if (!res.ok) res = null;
+    } catch {
+      res = null;
+    }
+    if (!res) {
+      res = await fetch(cleanUrl, { mode: 'cors' });
+    }
+    if (!res.ok) {
+      throw new Error('Gagal memuat gambar tanda tangan untuk dirapikan.');
+    }
+    const blob = await res.blob();
+    dataSrc = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => reject(new Error('Gagal membaca gambar tanda tangan.'));
+      r.readAsDataURL(blob);
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Gambar tanda tangan tidak dapat diproses.'));
+    img.onload = () => {
+      const { dataUrl, blob } = cropAndCleanSignatureImage(img, maxWidth);
+      if (!dataUrl) {
+        reject(new Error('Tidak dapat merapikan gambar tanda tangan.'));
+        return;
+      }
+      const croppedFile = blob ? new File([blob], 'ttd_trimmed.png', { type: 'image/png' }) : null;
+      resolve({ dataUrl, croppedFile });
+    };
+    img.src = dataSrc;
+  });
+}
+
 function estimateDataUrlBinaryBytes(dataUrl: string): number {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx === -1) return dataUrl.length;

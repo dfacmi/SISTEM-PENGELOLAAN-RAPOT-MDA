@@ -40,7 +40,12 @@ import {
   parseBulkStudentsSpreadsheet,
   parseBulkStudentsText,
 } from '../utils/studentBulkImport';
-import { compressImageToDataUrl, processLogoImageToDataUrl } from '../utils/imageHelper';
+import {
+  compressImageToDataUrl,
+  normalizeDisplayImageUrl,
+  processSignatureImageToDataUrl,
+  trimSignatureSourceToDataUrl,
+} from '../utils/imageHelper';
 import { getParentPortalAccessUrl } from '../utils/theme';
 import { StudentAvatar } from './MdaLogo';
 
@@ -264,9 +269,11 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     if (!file) return;
     setUploadingTtd(target);
     try {
-      let url = await onUploadPhotoToDrive(file);
+      const processed = await processSignatureImageToDataUrl(file, 440);
+      const fileToUpload = processed.croppedFile || file;
+      let url = await onUploadPhotoToDrive(fileToUpload);
       if (!url) {
-        url = await processLogoImageToDataUrl(file, 320);
+        url = processed.dataUrl;
       }
       if (url) {
         if (target === 'guru' && editingTeacher) {
@@ -280,6 +287,37 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     } finally {
       setUploadingTtd(null);
       e.target.value = '';
+    }
+  };
+
+  const handleTrimExistingSignature = async (target: 'guru' | 'kepala' | 'mudir') => {
+    const rawUrl =
+      target === 'guru'
+        ? editingTeacher?.ttdUrl
+        : target === 'kepala'
+          ? editingPeriod?.ttdKepalaUnitUrl
+          : editingPeriod?.ttdMudirUrl;
+    if (!rawUrl) return;
+    setUploadingTtd(target);
+    try {
+      const trimmed = await trimSignatureSourceToDataUrl(rawUrl, 440);
+      let url = trimmed.croppedFile ? await onUploadPhotoToDrive(trimmed.croppedFile) : null;
+      if (!url) {
+        url = trimmed.dataUrl;
+      }
+      if (url) {
+        if (target === 'guru' && editingTeacher) {
+          setEditingTeacher({ ...editingTeacher, ttdUrl: url });
+        } else if (target === 'kepala' && editingPeriod) {
+          setEditingPeriod({ ...editingPeriod, ttdKepalaUnitUrl: url });
+        } else if (target === 'mudir' && editingPeriod) {
+          setEditingPeriod({ ...editingPeriod, ttdMudirUrl: url });
+        }
+      }
+    } catch {
+      // Keep original URL if external host blocks canvas export
+    } finally {
+      setUploadingTtd(null);
     }
   };
 
@@ -1112,13 +1150,13 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     Tanda Tangan Digital Guru / Wali Kelas (PNG Transparan / URL)
                   </label>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="w-32 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                    <div className="w-40 h-16 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
                       {editingTeacher.ttdUrl ? (
                         <img
-                          src={editingTeacher.ttdUrl}
+                          src={normalizeDisplayImageUrl(editingTeacher.ttdUrl)}
                           alt="Preview TTD Guru"
                           referrerPolicy="no-referrer"
-                          className="max-h-full max-w-full object-contain"
+                          className="max-h-full max-w-full object-contain mix-blend-multiply"
                         />
                       ) : (
                         <span className="text-xs text-slate-400">Belum ada TTD</span>
@@ -1146,13 +1184,24 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                           />
                         </label>
                         {editingTeacher.ttdUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingTeacher({ ...editingTeacher, ttdUrl: '' })}
-                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-                          >
-                            Hapus TTD
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={uploadingTtd === 'guru'}
+                              onClick={() => void handleTrimExistingSignature('guru')}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 disabled:opacity-60"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Rapikan &amp; Perbesar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingTeacher({ ...editingTeacher, ttdUrl: '' })}
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              Hapus TTD
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1437,13 +1486,13 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     TTD Digital Kepala Unit MDA (Tampil di Ekspor PDF)
                   </label>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 min-w-0">
-                    <div className="w-28 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                    <div className="w-40 h-16 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
                       {editingPeriod.ttdKepalaUnitUrl ? (
                         <img
-                          src={editingPeriod.ttdKepalaUnitUrl}
+                          src={normalizeDisplayImageUrl(editingPeriod.ttdKepalaUnitUrl)}
                           alt="TTD Kepala Unit"
                           referrerPolicy="no-referrer"
-                          className="max-h-full max-w-full object-contain"
+                          className="max-h-full max-w-full object-contain mix-blend-multiply"
                         />
                       ) : (
                         <span className="text-xs text-slate-400">Kosong</span>
@@ -1474,15 +1523,26 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                           />
                         </label>
                         {editingPeriod.ttdKepalaUnitUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingPeriod({ ...editingPeriod, ttdKepalaUnitUrl: '' })
-                            }
-                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700"
-                          >
-                            Hapus
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={uploadingTtd === 'kepala'}
+                              onClick={() => void handleTrimExistingSignature('kepala')}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 disabled:opacity-60"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Rapikan &amp; Perbesar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingPeriod({ ...editingPeriod, ttdKepalaUnitUrl: '' })
+                              }
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700"
+                            >
+                              Hapus
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1495,13 +1555,13 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     TTD Digital Mudir Pesantren (Tampil di Ekspor PDF)
                   </label>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 min-w-0">
-                    <div className="w-28 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                    <div className="w-40 h-16 rounded-lg bg-white border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
                       {editingPeriod.ttdMudirUrl ? (
                         <img
-                          src={editingPeriod.ttdMudirUrl}
+                          src={normalizeDisplayImageUrl(editingPeriod.ttdMudirUrl)}
                           alt="TTD Mudir"
                           referrerPolicy="no-referrer"
-                          className="max-h-full max-w-full object-contain"
+                          className="max-h-full max-w-full object-contain mix-blend-multiply"
                         />
                       ) : (
                         <span className="text-xs text-slate-400">Kosong</span>
@@ -1532,15 +1592,26 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                           />
                         </label>
                         {editingPeriod.ttdMudirUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingPeriod({ ...editingPeriod, ttdMudirUrl: '' })
-                            }
-                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700"
-                          >
-                            Hapus
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={uploadingTtd === 'mudir'}
+                              onClick={() => void handleTrimExistingSignature('mudir')}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 disabled:opacity-60"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Rapikan &amp; Perbesar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingPeriod({ ...editingPeriod, ttdMudirUrl: '' })
+                              }
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700"
+                            >
+                              Hapus
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
