@@ -109,6 +109,12 @@ function normalizeDatabasePayload(
                   Number(d.templateConfig.internLembarPerJuz) !== 10
                 ? Math.min(200, Math.round(Number(d.templateConfig.internLembarPerJuz) * 2))
                 : DEFAULT_TEMPLATE_CONFIG.internHalamanPerJuz || 20,
+          internProgramConfig:
+            d.templateConfig.internProgramConfig &&
+            typeof d.templateConfig.internProgramConfig === 'object' &&
+            Array.isArray(d.templateConfig.internProgramConfig.divisions)
+              ? d.templateConfig.internProgramConfig
+              : DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
         }
       : { ...DEFAULT_TEMPLATE_CONFIG };
 

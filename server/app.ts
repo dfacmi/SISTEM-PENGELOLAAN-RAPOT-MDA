@@ -70,6 +70,7 @@ import type {
   CbtViolationLog,
   InternDailyLog,
   InternProfile,
+  InternProgramConfig,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -1548,6 +1549,13 @@ export function createApiApp(): express.Express {
             : Number.isFinite(existingPerJuz) && existingPerJuz >= 1 && existingPerJuz <= 200
               ? Math.round(existingPerJuz)
               : DEFAULT_TEMPLATE_CONFIG.internHalamanPerJuz || 20,
+        internProgramConfig:
+          templateConfig.internProgramConfig &&
+          typeof templateConfig.internProgramConfig === 'object' &&
+          Array.isArray(templateConfig.internProgramConfig.divisions)
+            ? templateConfig.internProgramConfig
+            : currentDb.templateConfig?.internProgramConfig ||
+              DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
       };
       const nextDb =
         storage.mode === 'apps_script'
@@ -2441,6 +2449,27 @@ export function createApiApp(): express.Express {
       };
       const videoUrl = sanitizeVideoUrl(log.videoUrl);
 
+      const cleanDivisionId = String(log.divisionId || '').trim().slice(0, 80);
+      const cleanDivisionName = String(log.divisionName || '').trim().slice(0, 140);
+      const cleanSubbabIds = Array.isArray(log.completedSubbabIds)
+        ? Array.from(
+            new Set(
+              log.completedSubbabIds
+                .map((s) => String(s || '').trim().slice(0, 80))
+                .filter(Boolean)
+            )
+          ).slice(0, 60)
+        : [];
+      const cleanScheduleIds = Array.isArray(log.completedScheduleIds)
+        ? Array.from(
+            new Set(
+              log.completedScheduleIds
+                .map((s) => String(s || '').trim().slice(0, 64))
+                .filter(Boolean)
+            )
+          ).slice(0, 40)
+        : [];
+
       const sanitizedLog: InternDailyLog = {
         id: `${studentId}_${tanggal}`,
         studentId,
@@ -2457,6 +2486,10 @@ export function createApiApp(): express.Express {
         kejadianPenting: String(log.kejadianPenting || '').trim().slice(0, 2000),
         fotoUrls,
         videoUrl,
+        ...(cleanDivisionId ? { divisionId: cleanDivisionId } : {}),
+        ...(cleanDivisionName ? { divisionName: cleanDivisionName } : {}),
+        ...(cleanSubbabIds.length > 0 ? { completedSubbabIds: cleanSubbabIds } : {}),
+        ...(cleanScheduleIds.length > 0 ? { completedScheduleIds: cleanScheduleIds } : {}),
         // Santri tidak boleh menimpa catatan pembimbing
         catatanPembimbing:
           session.role === 'santri_ortu'
@@ -2495,10 +2528,16 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const { internTrackerItems, internHalamanPerJuz, internLembarPerJuz } = req.body as {
+      const {
+        internTrackerItems,
+        internHalamanPerJuz,
+        internLembarPerJuz,
+        internProgramConfig,
+      } = req.body as {
         internTrackerItems?: InternTrackerItem[];
         internHalamanPerJuz?: number;
         internLembarPerJuz?: number;
+        internProgramConfig?: InternProgramConfig;
       };
       if (!Array.isArray(internTrackerItems)) {
         res.status(400).json({ error: 'Daftar item tracker tidak valid.' });
@@ -2545,6 +2584,12 @@ export function createApiApp(): express.Express {
         ...(currentDb.templateConfig || {}),
         internTrackerItems: cleanItems,
         internHalamanPerJuz: cleanHalamanPerJuz,
+        ...(internProgramConfig &&
+        typeof internProgramConfig === 'object' &&
+        Array.isArray(internProgramConfig.divisions) &&
+        Array.isArray(internProgramConfig.dailySchedule)
+          ? { internProgramConfig }
+          : {}),
       };
 
       const nextDb =

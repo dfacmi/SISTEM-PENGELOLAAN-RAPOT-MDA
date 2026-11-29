@@ -1,4 +1,4 @@
-const CACHE_NAME = 'siakad-mda-shell-v6';
+const CACHE_NAME = 'siakad-mda-shell-v7';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -35,14 +35,28 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== CACHE_NAME)
-            .map((oldKey) => caches.delete(oldKey))
-        )
+      .then((keys) => {
+        const oldKeys = keys.filter((key) => key !== CACHE_NAME);
+        return Promise.all(oldKeys.map((oldKey) => caches.delete(oldKey))).then(
+          () => oldKeys.length > 0
+        );
+      })
+      .then((hadOldCache) =>
+        self.clients.claim().then(() => {
+          if (!hadOldCache) return;
+          return self.clients
+            .matchAll({ type: 'window', includeUncontrolled: true })
+            .then((clientsList) => {
+              clientsList.forEach((client) => {
+                try {
+                  client.postMessage({ type: 'SW_UPDATED', cacheName: CACHE_NAME });
+                } catch {
+                  // ignore postMessage errors
+                }
+              });
+            });
+        })
       )
-      .then(() => self.clients.claim())
   );
 });
 

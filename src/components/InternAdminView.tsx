@@ -10,6 +10,7 @@ import {
   Edit3,
   ExternalLink,
   ImagePlus,
+  Layers,
   Loader2,
   Lock,
   PlayCircle,
@@ -30,6 +31,7 @@ import {
   InternDailyLog,
   InternHourlyBlocks,
   InternProfile,
+  InternProgramConfig,
   InternTrackerGroup,
   InternTrackerItem,
   InternTrackerMode,
@@ -43,6 +45,7 @@ import {
 } from '../utils/imageHelper';
 import {
   computeInternTrackerStats,
+  computeStudentDivisionCompetence,
   computeTilawahProgress,
   EMPTY_HOURLY_BLOCKS,
   formatMagangPeriodRange,
@@ -54,10 +57,12 @@ import {
   INTERN_HOURLY_BLOCK_DEFS,
   normalizeExternalMediaUrl,
   resolveInternHalamanPerJuz,
+  resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
 } from '../utils/internship';
 import { mergeTemplateConfig } from '../utils/theme';
+import { InternProgramEditorPanel } from './InternProgramEditorPanel';
 import { MagangPeriodPicker } from './MagangPeriodPicker';
 import { MutabaahMatrixTable } from './MutabaahMatrixTable';
 import { TilawahDonutChart } from './TilawahDonutChart';
@@ -73,6 +78,7 @@ interface InternAdminViewProps {
     items: InternTrackerItem[],
     halamanPerJuz?: number
   ) => Promise<boolean> | boolean;
+  onSaveProgramConfig?: (programConfig: InternProgramConfig) => Promise<boolean> | boolean;
   onOpenPrintInternReport: (studentId: string) => void;
 }
 
@@ -84,6 +90,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
   onSaveInternProfile,
   onSaveDailyLog,
   onSaveTrackerItems,
+  onSaveProgramConfig,
   onOpenPrintInternReport,
 }) => {
   const tpl = useMemo(
@@ -91,9 +98,12 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
     [templateConfig, db.templateConfig]
   );
   const trackerItems = useMemo(() => resolveInternTrackerItems(tpl), [tpl]);
+  const programConfig = useMemo(() => resolveInternProgramConfig(tpl), [tpl]);
   const trackerConfigSignature = useMemo(() => JSON.stringify(trackerItems), [trackerItems]);
 
-  const [subTab, setSubTab] = useState<'monitoring' | 'tracker_config'>('monitoring');
+  const [subTab, setSubTab] = useState<'monitoring' | 'program_config' | 'tracker_config'>(
+    'monitoring'
+  );
 
   // Monitoring filters
   const dynamicClasses = useMemo(
@@ -121,6 +131,9 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
   const [modalKejadianPenting, setModalKejadianPenting] = useState('');
   const [modalFotoUrls, setModalFotoUrls] = useState<string[]>([]);
   const [modalVideoUrl, setModalVideoUrl] = useState('');
+  const [modalDivisionId, setModalDivisionId] = useState('');
+  const [modalCompletedSubbabIds, setModalCompletedSubbabIds] = useState<string[]>([]);
+  const [modalCompletedScheduleIds, setModalCompletedScheduleIds] = useState<string[]>([]);
   const [uploadingModalFoto, setUploadingModalFoto] = useState(false);
   const [modalPhotoError, setModalPhotoError] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
@@ -199,6 +212,11 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
     if (!activeMatrixStudent) return [];
     return (db.internDailyLogs || []).filter((l) => l.studentId === activeMatrixStudent.id);
   }, [db.internDailyLogs, activeMatrixStudent]);
+
+  const activeMatrixCompetence = useMemo(
+    () => computeStudentDivisionCompetence(activeMatrixLogs, programConfig),
+    [activeMatrixLogs, programConfig]
+  );
 
   const summaryStats = useMemo(() => {
     const logsForFilteredOnDate: InternDailyLog[] = [];
@@ -312,6 +330,17 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         : []
     );
     setModalVideoUrl(activeModalLog?.videoUrl || '');
+    setModalDivisionId(activeModalLog?.divisionId || '');
+    setModalCompletedSubbabIds(
+      Array.isArray(activeModalLog?.completedSubbabIds)
+        ? activeModalLog.completedSubbabIds.filter(Boolean)
+        : []
+    );
+    setModalCompletedScheduleIds(
+      Array.isArray(activeModalLog?.completedScheduleIds)
+        ? activeModalLog.completedScheduleIds.filter(Boolean)
+        : []
+    );
     setNoteDraft(activeModalLog?.catatanPembimbing || '');
   }, [activeModalLog, modalDate]);
 
@@ -383,6 +412,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         ? Math.min(2000, Math.round(parsedHalaman * 10) / 10)
         : 0;
 
+    const selectedModalDivision = programConfig.divisions.find((d) => d.id === modalDivisionId);
     setSavingNote(true);
     try {
       await onSaveDailyLog({
@@ -401,6 +431,10 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         kejadianPenting: modalKejadianPenting.trim(),
         fotoUrls: modalFotoUrls.filter(Boolean).slice(0, 2),
         videoUrl: normalizeExternalMediaUrl(modalVideoUrl),
+        divisionId: modalDivisionId || '',
+        divisionName: selectedModalDivision?.nama || activeModalLog?.divisionName || '',
+        completedSubbabIds: modalCompletedSubbabIds,
+        completedScheduleIds: modalCompletedScheduleIds,
         catatanPembimbing: noteDraft.trim(),
         updatedAt: new Date().toISOString(),
       });
@@ -503,11 +537,11 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-slate-100 rounded-xl shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1.5 bg-slate-100 rounded-xl shrink-0">
           <button
             type="button"
             onClick={() => setSubTab('monitoring')}
-            className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`min-h-[44px] px-3 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
               subTab === 'monitoring'
                 ? 'bg-[#0E2228] text-[#1DF27A] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -518,8 +552,20 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('program_config')}
+            className={`min-h-[44px] px-3 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              subTab === 'program_config'
+                ? 'bg-[#0E2228] text-[#1DF27A] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-4 h-4 shrink-0" />
+            <span className="truncate">Program &amp; Divisi PKL</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab('tracker_config')}
-            className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            className={`min-h-[44px] px-3 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
               subTab === 'tracker_config'
                 ? 'bg-[#0E2228] text-[#1DF27A] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -780,6 +826,14 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                                       Tilawah: {resolveLogTilawahHalaman(log)} Hal
                                     </div>
                                   )}
+                                  {(log.divisionName || (log.completedSubbabIds?.length || 0) > 0) && (
+                                    <div className="text-xs font-semibold text-slate-700">
+                                      {log.divisionName ? `${log.divisionName}` : 'PKL'}
+                                      {(log.completedSubbabIds?.length || 0) > 0
+                                        ? ` · ${log.completedSubbabIds?.length} Subbab`
+                                        : ''}
+                                    </div>
+                                  )}
                                 </div>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-bold text-xs">
@@ -1033,11 +1087,101 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                   setModalDate(isoDate);
                 }}
               />
+
+              {/* Matriks Ketercapaian Divisi & Subbab PKL (Kontroling LPJ) */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <div className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-emerald-700" />
+                      <span>
+                        Kontroling Kompetensi Divisi &amp; Subbab PKL — {activeMatrixStudent.nama}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                      Akumulasi subbab bagian tugas yang telah dipraktikkan santri dari seluruh jurnal harian untuk kontroling &amp; Laporan Pertanggungjawaban (LPJ).
+                    </p>
+                  </div>
+                  <div className="px-3.5 py-2 rounded-xl bg-[#E8FAF3] border border-emerald-200 text-xs sm:text-sm font-bold text-emerald-900 tabular-nums shrink-0">
+                    {activeMatrixCompetence.completedSubbabsCount} /{' '}
+                    {activeMatrixCompetence.totalSubbabs} Subbab ({activeMatrixCompetence.overallPct}
+                    %)
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  {activeMatrixCompetence.divisions.map((item) => (
+                    <div
+                      key={item.division.id}
+                      className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                            {item.division.nama}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                            {item.division.durasiHari} Hari · {item.logsCount} log divisi
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-bold tabular-nums shrink-0">
+                          {item.completedCount}/{item.totalCount}
+                        </span>
+                      </div>
+
+                      <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-600 rounded-full transition-all"
+                          style={{ width: `${item.pct}%` }}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.division.subbabs.map((sb) => {
+                          const count = activeMatrixCompetence.subbabUsageCount[sb.id] || 0;
+                          const done = count > 0;
+                          return (
+                            <span
+                              key={sb.id}
+                              title={sb.tugasUtama}
+                              className={`px-2 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 ${
+                                done
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                  : 'bg-white border-dashed border-slate-300 text-slate-400'
+                              }`}
+                            >
+                              <span>{done ? '✓' : '○'}</span>
+                              <span>{sb.nama}</span>
+                              {done && count > 1 && (
+                                <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                                  ×{count}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>
+      ) : subTab === 'program_config' ? (
+        <InternProgramEditorPanel
+          programConfig={programConfig}
+          canManage={canManageTrackerItems}
+          isBusy={isBusy}
+          onSaveProgramConfig={async (nextCfg) => {
+            if (onSaveProgramConfig) {
+              return onSaveProgramConfig(nextCfg);
+            }
+            return false;
+          }}
+        />
       ) : (
-        /* Sub-Tab 2: Pengaturan Item Tracker Ibadah & Amal */
+        /* Sub-Tab 3: Pengaturan Item Tracker Ibadah & Amal */
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
@@ -1540,6 +1684,114 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                         +{inc} Hal
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* Editable Divisi, Subbab & Kepatuhan Jadwal PKL */}
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3 text-xs sm:text-sm">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-emerald-700" />
+                    <span>Divisi, Subbab Tugas &amp; Jadwal Harian PKL (Opsional)</span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Divisi PKL pada Tanggal Ini
+                    </label>
+                    <select
+                      value={modalDivisionId}
+                      onChange={(e) => {
+                        const nextDivId = e.target.value;
+                        setModalDivisionId(nextDivId);
+                        const validSubbabs = new Set(
+                          (
+                            programConfig.divisions.find((d) => d.id === nextDivId)?.subbabs || []
+                          ).map((sb) => sb.id)
+                        );
+                        setModalCompletedSubbabIds((prev) => prev.filter((id) => validSubbabs.has(id)));
+                      }}
+                      className="w-full h-11 px-3 py-2 text-base sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl"
+                    >
+                      <option value="">-- Tidak dipilih / Umum --</option>
+                      {programConfig.divisions.map((div) => (
+                        <option key={div.id} value={div.id}>
+                          {div.nama} ({div.durasiHari} Hari)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {(() => {
+                    const selectedDiv = programConfig.divisions.find((d) => d.id === modalDivisionId);
+                    if (!selectedDiv) return null;
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-slate-700">
+                          Subbab / Bagian Tugas yang Dikerjakan ({modalCompletedSubbabIds.length}/
+                          {selectedDiv.subbabs.length}):
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedDiv.subbabs.map((sb) => {
+                            const active = modalCompletedSubbabIds.includes(sb.id);
+                            return (
+                              <button
+                                key={sb.id}
+                                type="button"
+                                onClick={() =>
+                                  setModalCompletedSubbabIds((prev) =>
+                                    prev.includes(sb.id)
+                                      ? prev.filter((id) => id !== sb.id)
+                                      : [...prev, sb.id]
+                                  )
+                                }
+                                className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors ${
+                                  active
+                                    ? 'bg-emerald-600 border-emerald-700 text-white'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {active ? '✓ ' : ''}
+                                {sb.nama}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                    <div className="text-xs font-semibold text-slate-700">
+                      Kepatuhan Jadwal Kerja Harian ({modalCompletedScheduleIds.length} sesi):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {programConfig.dailySchedule
+                        .filter((slot) => slot.checkable !== false)
+                        .map((slot) => {
+                          const active = modalCompletedScheduleIds.includes(slot.id);
+                          return (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              onClick={() =>
+                                setModalCompletedScheduleIds((prev) =>
+                                  prev.includes(slot.id)
+                                    ? prev.filter((id) => id !== slot.id)
+                                    : [...prev, slot.id]
+                                )
+                              }
+                              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                                active
+                                  ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {active ? '✓ ' : ''}
+                              {slot.waktu} · {slot.kegiatan}
+                            </button>
+                          );
+                        })}
+                    </div>
                   </div>
                 </div>
 

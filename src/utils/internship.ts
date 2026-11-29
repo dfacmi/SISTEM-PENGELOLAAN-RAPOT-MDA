@@ -1,8 +1,14 @@
-import { DEFAULT_INTERN_TRACKER_ITEMS } from '../data/seedData';
+import {
+  DEFAULT_INTERN_PROGRAM_CONFIG,
+  DEFAULT_INTERN_TRACKER_ITEMS,
+} from '../data/seedData';
 import type {
   BrandingTemplateConfig,
   InternDailyLog,
+  InternDailyScheduleSlot,
+  InternDivision,
   InternHourlyBlocks,
+  InternProgramConfig,
   InternTrackerGroup,
   InternTrackerItem,
   InternTrackerMode,
@@ -520,5 +526,186 @@ export function buildMutabaahMatrixData(
     rows,
     hasFirstHalfLogs,
     hasSecondHalfLogs,
+  };
+}
+
+export function cloneInternProgramConfig(
+  cfg?: InternProgramConfig | null
+): InternProgramConfig {
+  const source = cfg || DEFAULT_INTERN_PROGRAM_CONFIG;
+  return {
+    dailySchedule: (source.dailySchedule || []).map((s) => ({ ...s })),
+    divisions: (source.divisions || []).map((d) => ({
+      ...d,
+      subbabs: (d.subbabs || []).map((sb) => ({ ...sb })),
+      jadwalMateri: (d.jadwalMateri || []).map((jm) => ({ ...jm })),
+      targetHasil: [...(d.targetHasil || [])],
+    })),
+  };
+}
+
+export function sanitizeInternProgramConfig(
+  raw?: Partial<InternProgramConfig> | null
+): InternProgramConfig {
+  const fallback = DEFAULT_INTERN_PROGRAM_CONFIG;
+  const rawSchedule = Array.isArray(raw?.dailySchedule)
+    ? raw!.dailySchedule
+    : fallback.dailySchedule;
+  const dailySchedule: InternDailyScheduleSlot[] = rawSchedule
+    .map((slot, idx) => ({
+      id: String(slot?.id || `slot-${idx + 1}`).trim().slice(0, 64),
+      waktu: String(slot?.waktu || '').trim().slice(0, 40),
+      kegiatan: String(slot?.kegiatan || '').trim().slice(0, 160),
+      checkable: slot?.checkable !== false,
+    }))
+    .filter((slot) => slot.waktu.length > 0 || slot.kegiatan.length > 0);
+
+  const rawDivisions = Array.isArray(raw?.divisions) ? raw!.divisions : fallback.divisions;
+  const divisions: InternDivision[] = rawDivisions
+    .map((div, dIdx) => {
+      const durasiNum = Number(div?.durasiHari);
+      const subbabs = (Array.isArray(div?.subbabs) ? div.subbabs : [])
+        .map((sb, sIdx) => ({
+          id: String(sb?.id || `sub-${dIdx + 1}-${sIdx + 1}`).trim().slice(0, 80),
+          nama: String(sb?.nama || '').trim().slice(0, 120),
+          tugasUtama: String(sb?.tugasUtama || '').trim().slice(0, 260),
+        }))
+        .filter((sb) => sb.nama.length > 0);
+
+      const jadwalMateri = (Array.isArray(div?.jadwalMateri) ? div.jadwalMateri : [])
+        .map((jm, jIdx) => ({
+          id: String(jm?.id || `jdl-${dIdx + 1}-${jIdx + 1}`).trim().slice(0, 80),
+          periode: String(jm?.periode || '').trim().slice(0, 60),
+          materi: String(jm?.materi || '').trim().slice(0, 300),
+        }))
+        .filter((jm) => jm.periode.length > 0 || jm.materi.length > 0);
+
+      const targetHasil = (Array.isArray(div?.targetHasil) ? div.targetHasil : [])
+        .map((t) => String(t || '').trim().slice(0, 220))
+        .filter((t) => t.length > 0);
+
+      return {
+        id: String(div?.id || `div-${dIdx + 1}`).trim().slice(0, 80),
+        nama: String(div?.nama || '').trim().slice(0, 140),
+        durasiHari:
+          Number.isFinite(durasiNum) && durasiNum > 0
+            ? Math.min(365, Math.round(durasiNum))
+            : 14,
+        periodeLabel: String(div?.periodeLabel || '').trim().slice(0, 80),
+        pembagianTim: div?.pembagianTim ? String(div.pembagianTim).trim().slice(0, 400) : '',
+        catatanSop: div?.catatanSop ? String(div.catatanSop).trim().slice(0, 500) : '',
+        subbabs,
+        jadwalMateri,
+        targetHasil,
+      };
+    })
+    .filter((div) => div.nama.length > 0);
+
+  return {
+    dailySchedule: dailySchedule.length > 0 ? dailySchedule : cloneInternProgramConfig(fallback).dailySchedule,
+    divisions: divisions.length > 0 ? divisions : cloneInternProgramConfig(fallback).divisions,
+  };
+}
+
+export function resolveInternProgramConfig(
+  templateConfig?: BrandingTemplateConfig | null
+): InternProgramConfig {
+  const cfg = templateConfig?.internProgramConfig;
+  if (
+    cfg &&
+    typeof cfg === 'object' &&
+    Array.isArray(cfg.dailySchedule) &&
+    Array.isArray(cfg.divisions) &&
+    (cfg.dailySchedule.length > 0 || cfg.divisions.length > 0)
+  ) {
+    return sanitizeInternProgramConfig(cfg);
+  }
+  return cloneInternProgramConfig(DEFAULT_INTERN_PROGRAM_CONFIG);
+}
+
+export interface StudentDivisionProgressItem {
+  division: InternDivision;
+  completedSubbabIds: string[];
+  completedCount: number;
+  totalCount: number;
+  pct: number;
+  logsCount: number;
+}
+
+export interface StudentCompetenceSummary {
+  totalSubbabs: number;
+  completedSubbabsCount: number;
+  overallPct: number;
+  completedSubbabIdsSet: Set<string>;
+  subbabUsageCount: Record<string, number>;
+  divisions: StudentDivisionProgressItem[];
+  logsWithDivisionCount: number;
+  logsWithScheduleCount: number;
+  scheduleSlotUsageCount: Record<string, number>;
+}
+
+export function computeStudentDivisionCompetence(
+  logs: InternDailyLog[],
+  program: InternProgramConfig
+): StudentCompetenceSummary {
+  const completedSubbabIdsSet = new Set<string>();
+  const subbabUsageCount: Record<string, number> = {};
+  const divisionLogsCount: Record<string, number> = {};
+  const scheduleSlotUsageCount: Record<string, number> = {};
+  let logsWithDivisionCount = 0;
+  let logsWithScheduleCount = 0;
+
+  for (const log of logs) {
+    if (log.divisionId) {
+      logsWithDivisionCount += 1;
+      divisionLogsCount[log.divisionId] = (divisionLogsCount[log.divisionId] || 0) + 1;
+    }
+    if (Array.isArray(log.completedSubbabIds)) {
+      for (const sid of log.completedSubbabIds) {
+        if (!sid) continue;
+        completedSubbabIdsSet.add(sid);
+        subbabUsageCount[sid] = (subbabUsageCount[sid] || 0) + 1;
+      }
+    }
+    if (Array.isArray(log.completedScheduleIds) && log.completedScheduleIds.length > 0) {
+      logsWithScheduleCount += 1;
+      for (const slotId of log.completedScheduleIds) {
+        if (!slotId) continue;
+        scheduleSlotUsageCount[slotId] = (scheduleSlotUsageCount[slotId] || 0) + 1;
+      }
+    }
+  }
+
+  let totalSubbabs = 0;
+  let completedSubbabsCount = 0;
+
+  const divisions: StudentDivisionProgressItem[] = program.divisions.map((division) => {
+    const totalCount = division.subbabs.length;
+    const completedForDiv = division.subbabs
+      .filter((sb) => completedSubbabIdsSet.has(sb.id))
+      .map((sb) => sb.id);
+    const completedCount = completedForDiv.length;
+    totalSubbabs += totalCount;
+    completedSubbabsCount += completedCount;
+    return {
+      division,
+      completedSubbabIds: completedForDiv,
+      completedCount,
+      totalCount,
+      pct: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0,
+      logsCount: divisionLogsCount[division.id] || 0,
+    };
+  });
+
+  return {
+    totalSubbabs,
+    completedSubbabsCount,
+    overallPct: totalSubbabs > 0 ? Math.round((completedSubbabsCount / totalSubbabs) * 100) : 0,
+    completedSubbabIdsSet,
+    subbabUsageCount,
+    divisions,
+    logsWithDivisionCount,
+    logsWithScheduleCount,
+    scheduleSlotUsageCount,
   };
 }

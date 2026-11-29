@@ -2,22 +2,27 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
+  BookOpenCheck,
   Briefcase,
   Calendar,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Edit3,
   ExternalLink,
   FileText,
   ImagePlus,
+  Layers,
   Loader2,
   Lock,
   PenLine,
   PlayCircle,
   Printer,
   Save,
+  Target,
   Trash2,
   Video,
   Wallet,
@@ -41,6 +46,7 @@ import {
 } from '../utils/imageHelper';
 import {
   computeInternTrackerStats,
+  computeStudentDivisionCompetence,
   computeTilawahProgress,
   EMPTY_HOURLY_BLOCKS,
   formatMagangPeriodRange,
@@ -51,6 +57,7 @@ import {
   INTERN_HOURLY_BLOCK_DEFS,
   normalizeExternalMediaUrl,
   resolveInternHalamanPerJuz,
+  resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
 } from '../utils/internship';
@@ -87,6 +94,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
     [templateConfig, db.templateConfig]
   );
   const trackerItems = useMemo(() => resolveInternTrackerItems(tpl), [tpl]);
+  const programConfig = useMemo(() => resolveInternProgramConfig(tpl), [tpl]);
   const halamanPerJuz = useMemo(() => resolveInternHalamanPerJuz(tpl), [tpl]);
 
   const student = useMemo(
@@ -139,6 +147,13 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
     setProfileError(null);
   }, [existingProfile, student?.id]);
 
+  // Collapsible Program Guide state (collapsed by default on mobile & desktop)
+  const [isProgramGuideOpen, setIsProgramGuideOpen] = useState(false);
+  const [guideTab, setGuideTab] = useState<'jadwal' | 'divisi'>('jadwal');
+  const [activeGuideDivisionId, setActiveGuideDivisionId] = useState<string>(
+    () => programConfig.divisions[0]?.id || ''
+  );
+
   // Tab 3: Isi Hari Ini state
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIsoDateLocal());
   const [trackerResults, setTrackerResults] = useState<Record<string, 'yes' | 'no'>>({});
@@ -147,6 +162,9 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
   const [kejadianPenting, setKejadianPenting] = useState('');
   const [fotoUrls, setFotoUrls] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState('');
+  const [selectedDivisionId, setSelectedDivisionId] = useState('');
+  const [completedSubbabIds, setCompletedSubbabIds] = useState<string[]>([]);
+  const [completedScheduleIds, setCompletedScheduleIds] = useState<string[]>([]);
   const [uploadingFoto, setUploadingFoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
@@ -176,6 +194,17 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
           : []
       );
       setVideoUrl(logForSelectedDate.videoUrl || '');
+      setSelectedDivisionId(logForSelectedDate.divisionId || '');
+      setCompletedSubbabIds(
+        Array.isArray(logForSelectedDate.completedSubbabIds)
+          ? logForSelectedDate.completedSubbabIds.filter(Boolean)
+          : []
+      );
+      setCompletedScheduleIds(
+        Array.isArray(logForSelectedDate.completedScheduleIds)
+          ? logForSelectedDate.completedScheduleIds.filter(Boolean)
+          : []
+      );
     } else {
       setTrackerResults({});
       setTilawahHalamanInput('');
@@ -183,6 +212,9 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
       setKejadianPenting('');
       setFotoUrls([]);
       setVideoUrl('');
+      setSelectedDivisionId('');
+      setCompletedSubbabIds([]);
+      setCompletedScheduleIds([]);
     }
   }, [logForSelectedDate, selectedDate, student?.id]);
 
@@ -194,6 +226,19 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
     () => computeTilawahProgress(studentLogs, halamanPerJuz),
     [studentLogs, halamanPerJuz]
   );
+  const competenceSummary = useMemo(
+    () => computeStudentDivisionCompetence(studentLogs, programConfig),
+    [studentLogs, programConfig]
+  );
+  const subbabNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of programConfig.divisions) {
+      for (const sb of d.subbabs) {
+        map.set(sb.id, sb.nama);
+      }
+    }
+    return map;
+  }, [programConfig]);
 
   const formattedMagangPeriod = useMemo(
     () =>
@@ -322,6 +367,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
 
     const cleanVideoUrl = normalizeExternalMediaUrl(videoUrl);
     const cleanedFotos = fotoUrls.filter(Boolean).slice(0, 2);
+    const selectedDivision = programConfig.divisions.find((d) => d.id === selectedDivisionId);
 
     setSavingLog(true);
     try {
@@ -341,6 +387,10 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
         kejadianPenting: kejadianPenting.trim(),
         fotoUrls: cleanedFotos,
         videoUrl: cleanVideoUrl,
+        divisionId: selectedDivisionId || '',
+        divisionName: selectedDivision?.nama || logForSelectedDate?.divisionName || '',
+        completedSubbabIds,
+        completedScheduleIds,
         catatanPembimbing: logForSelectedDate?.catatanPembimbing || '',
         updatedAt: new Date().toISOString(),
       });
@@ -470,6 +520,204 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* Collapsible Compact Panel: Jadwal Kerja Harian & Panduan Divisi/Target PKL */}
+      <div className="bg-white border border-emerald-200 rounded-2xl overflow-hidden shadow-xs">
+        <button
+          type="button"
+          onClick={() => setIsProgramGuideOpen((prev) => !prev)}
+          className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 text-left bg-[#E8FAF3]/65 hover:bg-[#E8FAF3] transition-colors"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BookOpenCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-emerald-950 truncate">
+                Jadwal Kerja Harian &amp; Panduan Divisi/Target PKL
+              </div>
+              <div className="text-xs text-emerald-800 truncate">
+                {programConfig.dailySchedule.length} slot kerja harian ·{' '}
+                {programConfig.divisions.length} divisi · {competenceSummary.totalSubbabs} subbab
+                tugas
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-900 shrink-0">
+            <span>{isProgramGuideOpen ? 'Tutup' : 'Buka Panduan'}</span>
+            {isProgramGuideOpen ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+          </span>
+        </button>
+
+        {isProgramGuideOpen && (
+          <div className="p-4 sm:p-5 space-y-4 border-t border-emerald-200/70">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl max-w-md">
+              <button
+                type="button"
+                onClick={() => setGuideTab('jadwal')}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
+                  guideTab === 'jadwal'
+                    ? 'bg-[#0E2228] text-[#1DF27A]'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Jadwal Kerja Harian
+              </button>
+              <button
+                type="button"
+                onClick={() => setGuideTab('divisi')}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
+                  guideTab === 'divisi'
+                    ? 'bg-[#0E2228] text-[#1DF27A]'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Divisi, Subbab &amp; Target
+              </button>
+            </div>
+
+            {guideTab === 'jadwal' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {programConfig.dailySchedule.map((slot) => (
+                  <div
+                    key={slot.id}
+                    className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start gap-2.5"
+                  >
+                    <span className="px-2 py-1 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-mono font-bold shrink-0 tabular-nums">
+                      {slot.waktu}
+                    </span>
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">
+                      {slot.kegiatan}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {programConfig.divisions.map((div, dIdx) => {
+                    const active =
+                      (activeGuideDivisionId || programConfig.divisions[0]?.id) === div.id;
+                    return (
+                      <button
+                        key={div.id}
+                        type="button"
+                        onClick={() => setActiveGuideDivisionId(div.id)}
+                        className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                          active
+                            ? 'bg-emerald-600 border-emerald-700 text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {dIdx + 1}. {div.nama} ({div.durasiHari} Hr)
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(() => {
+                  const activeDiv =
+                    programConfig.divisions.find((d) => d.id === activeGuideDivisionId) ||
+                    programConfig.divisions[0];
+                  if (!activeDiv) return null;
+                  return (
+                    <div className="p-3.5 sm:p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                        <div>
+                          <div className="text-sm sm:text-base font-bold text-slate-900">
+                            {activeDiv.nama}
+                          </div>
+                          <div className="text-xs text-slate-600 mt-0.5">
+                            Durasi: {activeDiv.durasiHari} Hari
+                            {activeDiv.periodeLabel ? ` · ${activeDiv.periodeLabel}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      {activeDiv.pembagianTim && (
+                        <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed">
+                          <span className="font-bold text-slate-900">Pembagian Tim: </span>
+                          {activeDiv.pembagianTim}
+                        </div>
+                      )}
+                      {activeDiv.catatanSop && (
+                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed">
+                          <span className="font-bold text-amber-900">SOP / K3: </span>
+                          {activeDiv.catatanSop}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <div className="text-xs font-bold uppercase tracking-wide text-emerald-800">
+                            Subbab &amp; Bagian Tugas ({activeDiv.subbabs.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {activeDiv.subbabs.map((sb, idx) => (
+                              <div
+                                key={sb.id}
+                                className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs"
+                              >
+                                <div className="font-bold text-slate-900">
+                                  {idx + 1}. {sb.nama}
+                                </div>
+                                {sb.tugasUtama && (
+                                  <div className="text-slate-600 mt-0.5 leading-relaxed">
+                                    {sb.tugasUtama}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          {activeDiv.jadwalMateri.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                                Jadwal Pembelajaran / Materi
+                              </div>
+                              <div className="space-y-1.5">
+                                {activeDiv.jadwalMateri.map((jm) => (
+                                  <div
+                                    key={jm.id}
+                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs"
+                                  >
+                                    <span className="font-bold text-emerald-800">
+                                      {jm.periode}:{' '}
+                                    </span>
+                                    <span className="text-slate-700">{jm.materi}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {activeDiv.targetHasil.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-xs font-bold uppercase tracking-wide text-emerald-800 flex items-center gap-1">
+                                <Target className="w-3.5 h-3.5" />
+                                <span>Target Hasil PKL</span>
+                              </div>
+                              <ul className="p-3 rounded-xl bg-white border border-slate-200 space-y-1 text-xs text-slate-700 list-disc list-inside">
+                                {activeDiv.targetHasil.map((t, i) => (
+                                  <li key={`${activeDiv.id}-t-${i}`}>{t}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ================= TAB 1: PROFIL TEMPAT MAGANG ================= */}
@@ -708,6 +956,72 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
             onSelectDate={handleOpenDateInEditor}
           />
 
+          {/* Progres Kompetensi Divisi & Subbab PKL */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="font-bold text-base sm:text-lg text-slate-900 flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-emerald-700" />
+                  <span>Progres Kompetensi Divisi &amp; Subbab PKL</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Terekam otomatis dari pilihan Divisi &amp; Subbab pada halaman Isi Hari Ini untuk bahan Laporan Pertanggungjawaban (LPJ).
+                </p>
+              </div>
+              <div className="px-3.5 py-2 rounded-xl bg-[#E8FAF3] border border-emerald-200 text-xs sm:text-sm font-bold text-emerald-900 tabular-nums self-start sm:self-auto">
+                {competenceSummary.completedSubbabsCount} / {competenceSummary.totalSubbabs} Subbab (
+                {competenceSummary.overallPct}%)
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {competenceSummary.divisions.map((item) => (
+                <div
+                  key={item.division.id}
+                  className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                        {item.division.nama}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                        {item.division.durasiHari} Hari · {item.logsCount} hari tercatat
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-bold tabular-nums shrink-0">
+                      {item.completedCount}/{item.totalCount}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 rounded-full"
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {item.division.subbabs.map((sb) => {
+                      const done = competenceSummary.completedSubbabIdsSet.has(sb.id);
+                      return (
+                        <span
+                          key={sb.id}
+                          className={`px-2 py-0.5 rounded-lg border text-xs font-semibold ${
+                            done
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                              : 'bg-white border-dashed border-slate-300 text-slate-400'
+                          }`}
+                        >
+                          {done ? '✓ ' : '○ '}
+                          {sb.nama}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
           {/* Riwayat Jurnaling Harian (5 Blok Jam & Kejadian Penting) */}
           <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-slate-100 pb-3.5">
@@ -769,7 +1083,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                           <div className="text-sm sm:text-base font-bold text-slate-900">
                             {formatTanggalIndonesia(log.tanggal)}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <div className="text-xs text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="font-bold text-emerald-700">✓ {yesCount} Terpenuhi</span>
                             <span>·</span>
                             <span className="font-bold text-rose-600">✗ {noCount} Tidak</span>
@@ -781,7 +1095,31 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                                 </span>
                               </>
                             )}
+                            {log.divisionName && (
+                              <span className="font-bold text-slate-800 bg-white border border-slate-300 px-2 py-0.5 rounded">
+                                {log.divisionName}
+                              </span>
+                            )}
+                            {Array.isArray(log.completedScheduleIds) &&
+                              log.completedScheduleIds.length > 0 && (
+                                <span className="font-bold text-emerald-900 bg-[#E8FAF3] border border-emerald-200 px-2 py-0.5 rounded">
+                                  Jadwal: {log.completedScheduleIds.length} sesi
+                                </span>
+                              )}
                           </div>
+                          {Array.isArray(log.completedSubbabIds) &&
+                            log.completedSubbabIds.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {log.completedSubbabIds.map((sid) => (
+                                  <span
+                                    key={`${log.id}-sb-${sid}`}
+                                    className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900"
+                                  >
+                                    ✓ {subbabNameById.get(sid) || sid}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                         </div>
 
                         <button
@@ -1112,6 +1450,186 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                       </button>
                     )}
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 1B. Divisi, Subbab Tugas & Kepatuhan Jadwal Kerja Harian (Opsional) */}
+            <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-emerald-700" />
+                    <span>Divisi, Subbab Tugas &amp; Kepatuhan Jadwal PKL (Opsional)</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Pilih divisi PKL aktif hari ini, tandai subbab pekerjaan yang dipraktikkan, serta sesi jadwal harian yang terlaksana.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Divisi PKL Hari Ini
+                </label>
+                <select
+                  value={selectedDivisionId}
+                  onChange={(e) => {
+                    const nextDivId = e.target.value;
+                    setSelectedDivisionId(nextDivId);
+                    const allowedIds = new Set(
+                      (
+                        programConfig.divisions.find((d) => d.id === nextDivId)?.subbabs || []
+                      ).map((sb) => sb.id)
+                    );
+                    setCompletedSubbabIds((prev) => prev.filter((id) => allowedIds.has(id)));
+                  }}
+                  className="w-full h-11 px-3.5 py-2 text-base sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
+                >
+                  <option value="">-- Pilih Divisi PKL (Opsional) --</option>
+                  {programConfig.divisions.map((div) => (
+                    <option key={div.id} value={div.id}>
+                      {div.nama} ({div.durasiHari} Hari · {div.periodeLabel || 'PKL'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {(() => {
+                const activeDiv = programConfig.divisions.find((d) => d.id === selectedDivisionId);
+                if (!activeDiv) return null;
+                return (
+                  <div className="p-3.5 rounded-xl bg-white border border-emerald-200 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-bold text-emerald-950">
+                        Subbab Tugas — {activeDiv.nama} ({completedSubbabIds.length}/
+                        {activeDiv.subbabs.length})
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCompletedSubbabIds(activeDiv.subbabs.map((sb) => sb.id))
+                          }
+                          className="text-xs font-bold text-emerald-700 hover:underline"
+                        >
+                          Pilih Semua
+                        </button>
+                        <span className="text-slate-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setCompletedSubbabIds([])}
+                          className="text-xs font-semibold text-slate-500 hover:underline"
+                        >
+                          Kosongkan
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {activeDiv.subbabs.map((sb) => {
+                        const checked = completedSubbabIds.includes(sb.id);
+                        return (
+                          <button
+                            key={sb.id}
+                            type="button"
+                            onClick={() =>
+                              setCompletedSubbabIds((prev) =>
+                                prev.includes(sb.id)
+                                  ? prev.filter((id) => id !== sb.id)
+                                  : [...prev, sb.id]
+                              )
+                            }
+                            className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition-all flex items-start gap-2 ${
+                              checked
+                                ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                                : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <span className="font-bold text-sm shrink-0 mt-0.5">
+                              {checked ? '✓' : '○'}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-bold leading-snug">
+                                {sb.nama}
+                              </div>
+                              {sb.tugasUtama && (
+                                <div
+                                  className={`text-xs mt-0.5 leading-snug ${
+                                    checked ? 'text-emerald-50' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {sb.tugasUtama}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Checklist Kepatuhan Jadwal Kerja Harian */}
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-bold text-slate-800">
+                    Kepatuhan Jadwal Kerja Harian ({completedScheduleIds.length}/
+                    {programConfig.dailySchedule.filter((s) => s.checkable !== false).length} sesi)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCompletedScheduleIds(
+                          programConfig.dailySchedule
+                            .filter((s) => s.checkable !== false)
+                            .map((s) => s.id)
+                        )
+                      }
+                      className="text-xs font-bold text-emerald-700 hover:underline"
+                    >
+                      Centang Semua
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setCompletedScheduleIds([])}
+                      className="text-xs font-semibold text-slate-500 hover:underline"
+                    >
+                      Kosongkan
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {programConfig.dailySchedule
+                    .filter((s) => s.checkable !== false)
+                    .map((slot) => {
+                      const active = completedScheduleIds.includes(slot.id);
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() =>
+                            setCompletedScheduleIds((prev) =>
+                              prev.includes(slot.id)
+                                ? prev.filter((id) => id !== slot.id)
+                                : [...prev, slot.id]
+                            )
+                          }
+                          className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {active ? '✓ ' : ''}
+                          <span className="font-mono">{slot.waktu}</span> · {slot.kegiatan}
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
             </div>

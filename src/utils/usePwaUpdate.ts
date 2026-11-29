@@ -4,13 +4,19 @@ export const PWA_UPDATE_EVENT = 'siakad-mda-sw-update';
 
 let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
+let updateDetected = false;
 let reloadScheduled = false;
+
+function dispatchUpdateBanner() {
+  updateDetected = true;
+  window.dispatchEvent(new CustomEvent(PWA_UPDATE_EVENT));
+}
 
 function notifyUpdateAvailable(reg: ServiceWorkerRegistration) {
   activeRegistration = reg;
   if (reg.waiting) {
     waitingWorker = reg.waiting;
-    window.dispatchEvent(new CustomEvent(PWA_UPDATE_EVENT));
+    dispatchUpdateBanner();
   }
 }
 
@@ -23,9 +29,21 @@ export function registerPwaServiceWorker() {
     return;
   }
 
+  const hadInitialController = Boolean(navigator.serviceWorker.controller);
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloadScheduled) {
       window.location.reload();
+      return;
+    }
+    if (hadInitialController) {
+      dispatchUpdateBanner();
+    }
+  });
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'SW_UPDATED' && hadInitialController) {
+      dispatchUpdateBanner();
     }
   });
 
@@ -44,11 +62,11 @@ export function registerPwaServiceWorker() {
           if (!installing) return;
           installing.addEventListener('statechange', () => {
             if (
-              installing.state === 'installed' &&
-              navigator.serviceWorker.controller
+              (installing.state === 'installed' || installing.state === 'activated') &&
+              (hadInitialController || Boolean(navigator.serviceWorker.controller))
             ) {
-              waitingWorker = reg.waiting || installing;
-              window.dispatchEvent(new CustomEvent(PWA_UPDATE_EVENT));
+              waitingWorker = reg.waiting || (installing.state === 'installed' ? installing : null);
+              dispatchUpdateBanner();
             }
           });
         });
@@ -63,7 +81,7 @@ export function registerPwaServiceWorker() {
             checkUpdate();
           }
         });
-        window.setInterval(checkUpdate, 20 * 60 * 1000);
+        window.setInterval(checkUpdate, 10 * 60 * 1000);
         checkUpdate();
       })
       .catch((err) => {
@@ -74,7 +92,7 @@ export function registerPwaServiceWorker() {
 
 export function usePwaUpdate() {
   const [updateAvailable, setUpdateAvailable] = useState<boolean>(() =>
-    Boolean(waitingWorker)
+    Boolean(waitingWorker || updateDetected)
   );
   const [dismissed, setDismissed] = useState(false);
 
@@ -84,7 +102,10 @@ export function usePwaUpdate() {
       setDismissed(false);
     };
     window.addEventListener(PWA_UPDATE_EVENT, onUpdateEvent);
-    if (activeRegistration?.waiting && navigator.serviceWorker.controller) {
+    if (
+      (activeRegistration?.waiting && navigator.serviceWorker.controller) ||
+      updateDetected
+    ) {
       setUpdateAvailable(true);
     }
     return () => {
@@ -99,7 +120,7 @@ export function usePwaUpdate() {
       target.postMessage({ type: 'SKIP_WAITING' });
       window.setTimeout(() => {
         window.location.reload();
-      }, 900);
+      }, 650);
     } else {
       window.location.reload();
     }

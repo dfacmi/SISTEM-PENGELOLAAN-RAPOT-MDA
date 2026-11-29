@@ -16,6 +16,7 @@ import type {
   CbtViolationLog,
   InternDailyLog,
   InternProfile,
+  InternProgramConfig,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -130,6 +131,12 @@ function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): M
           internTrackerItems: Array.isArray(d.templateConfig.internTrackerItems)
             ? d.templateConfig.internTrackerItems
             : DEFAULT_TEMPLATE_CONFIG.internTrackerItems,
+          internProgramConfig:
+            d.templateConfig.internProgramConfig &&
+            typeof d.templateConfig.internProgramConfig === 'object' &&
+            Array.isArray(d.templateConfig.internProgramConfig.divisions)
+              ? d.templateConfig.internProgramConfig
+              : DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
         }
       : { ...DEFAULT_TEMPLATE_CONFIG };
 
@@ -1357,6 +1364,11 @@ export async function executeDirectAppsScriptFallback<T>(
       internTrackerItems: body.internTrackerItems as InternTrackerItem[],
       ...(typeof body.internHalamanPerJuz === 'number'
         ? { internHalamanPerJuz: body.internHalamanPerJuz }
+        : {}),
+      ...(body.internProgramConfig &&
+      typeof body.internProgramConfig === 'object' &&
+      Array.isArray(body.internProgramConfig.divisions)
+        ? { internProgramConfig: body.internProgramConfig as InternProgramConfig }
         : {}),
     };
     await saveSectionDirect('templateConfig', nextTpl);

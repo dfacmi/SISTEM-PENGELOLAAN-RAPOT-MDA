@@ -2,6 +2,7 @@ import { DEFAULT_TEMPLATE_CONFIG } from '../data/seedData';
 import {
   AcademicPeriod,
   BrandingTemplateConfig,
+  InternProgramConfig,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -958,6 +959,15 @@ export async function loadDatabaseFromSheet(
           const parsed = JSON.parse(String(r[1]));
           if (Array.isArray(parsed)) {
             templateConfig.internTrackerItems = parsed as InternTrackerItem[];
+          }
+        } catch {
+          // keep default
+        }
+      } else if (key === 'internProgramConfig') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.divisions)) {
+            templateConfig.internProgramConfig = parsed as InternProgramConfig;
           }
         } catch {
           // keep default

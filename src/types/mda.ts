@@ -102,6 +102,44 @@ export interface BrandingTemplateConfig {
   internHalamanPerJuz?: number;
   // Legacy alias untuk kompatibilitas data lama
   internLembarPerJuz?: number;
+  // Konfigurasi Program PKL 60 Hari (Jadwal Harian, Divisi, Subbab & Target)
+  internProgramConfig?: InternProgramConfig;
+}
+
+export interface InternDailyScheduleSlot {
+  id: string;
+  waktu: string;
+  kegiatan: string;
+  checkable?: boolean;
+}
+
+export interface InternDivisionSubbab {
+  id: string;
+  nama: string;
+  tugasUtama: string;
+}
+
+export interface InternDivisionScheduleItem {
+  id: string;
+  periode: string;
+  materi: string;
+}
+
+export interface InternDivision {
+  id: string;
+  nama: string;
+  durasiHari: number;
+  periodeLabel: string;
+  pembagianTim?: string;
+  catatanSop?: string;
+  subbabs: InternDivisionSubbab[];
+  jadwalMateri: InternDivisionScheduleItem[];
+  targetHasil: string[];
+}
+
+export interface InternProgramConfig {
+  dailySchedule: InternDailyScheduleSlot[];
+  divisions: InternDivision[];
 }
 
 export type InternTrackerMode = 'jamaah' | 'terlaksana';
@@ -148,6 +186,10 @@ export interface InternDailyLog {
   kejadianPenting?: string;
   fotoUrls?: string[]; // Maksimal 2 foto dokumentasi kegiatan (kompresi WebP/JPEG atau URL)
   videoUrl?: string; // Link eksternal video kegiatan (Google Drive / YouTube / Sosmed)
+  divisionId?: string;
+  divisionName?: string;
+  completedSubbabIds?: string[];
+  completedScheduleIds?: string[];
   catatanPembimbing?: string;
   updatedAt: string;
 }

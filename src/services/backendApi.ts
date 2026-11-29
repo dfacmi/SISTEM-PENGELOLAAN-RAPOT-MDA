@@ -8,6 +8,7 @@ import type {
   CbtViolationLog,
   InternDailyLog,
   InternProfile,
+  InternProgramConfig,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -684,10 +685,15 @@ export async function upsertInternDailyLogOnServer(
 
 export async function saveInternTrackerConfigOnServer(
   internTrackerItems: InternTrackerItem[],
-  internHalamanPerJuz?: number
+  internHalamanPerJuz?: number,
+  internProgramConfig?: InternProgramConfig
 ): Promise<{ data: MdaDatabase }> {
   return apiFetch('/api/internship/tracker-config/save', {
     method: 'POST',
-    body: { internTrackerItems, internHalamanPerJuz },
+    body: {
+      internTrackerItems,
+      internHalamanPerJuz,
+      ...(internProgramConfig ? { internProgramConfig } : {}),
+    },
   });
 }

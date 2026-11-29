@@ -1,9 +1,141 @@
 import type {
   BrandingTemplateConfig,
   CbtExam,
+  InternDailyScheduleSlot,
+  InternDivision,
+  InternProgramConfig,
   InternTrackerItem,
   MdaDatabase,
 } from '../types/mda.ts';
+
+export const DEFAULT_INTERN_DAILY_SCHEDULE: InternDailyScheduleSlot[] = [
+  { id: 'slot-apel', waktu: '08.00–08.15', kegiatan: 'Apel dan briefing', checkable: true },
+  { id: 'slot-pembagian', waktu: '08.15–08.30', kegiatan: 'Pembagian tugas', checkable: true },
+  { id: 'slot-sesi-1', waktu: '08.30–10.00', kegiatan: 'Praktik kerja sesi 1', checkable: true },
+  { id: 'slot-istirahat-1', waktu: '10.00–10.15', kegiatan: 'Istirahat', checkable: false },
+  { id: 'slot-sesi-2', waktu: '10.15–12.00', kegiatan: 'Praktik kerja sesi 2', checkable: true },
+  { id: 'slot-istirahat-2', waktu: '12.00–13.00', kegiatan: 'Istirahat dan ibadah', checkable: false },
+  { id: 'slot-sesi-3', waktu: '13.00–15.00', kegiatan: 'Praktik kerja sesi 3', checkable: true },
+  { id: 'slot-evaluasi', waktu: '15.00–15.30', kegiatan: 'Evaluasi dan laporan', checkable: true },
+  { id: 'slot-penutupan', waktu: '15.30', kegiatan: 'Penutupan', checkable: false },
+];
+
+export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
+  {
+    id: 'div-konten-digital',
+    nama: 'Divisi Konten & Pemasaran Digital',
+    durasiHari: 30,
+    periodeLabel: '30 Hari (Bulan 1)',
+    pembagianTim:
+      'Tim A: Riset & Copywriting · Tim B: Fotografi Produk & Desain Grafis · Tim C: Videografi & Talent/Model · Tim D: Video Editing, Social Media Admin & Evaluasi Konten',
+    catatanSop:
+      'Setiap tim wajib menjaga orisinalitas karya, mengikuti kalender konten mingguan, dan menyimpan file mentah maupun hasil ekspor secara rapi di folder proyek.',
+    subbabs: [
+      { id: 'sub-riset-konten', nama: 'Riset Konten', tugasUtama: 'Mencari ide dan tren konten' },
+      { id: 'sub-copywriting', nama: 'Copywriting', tugasUtama: 'Membuat caption, hook, dan script' },
+      { id: 'sub-talent-model', nama: 'Talent / Model', tugasUtama: 'Menjadi pemeran dalam video/foto' },
+      { id: 'sub-fotografi-produk', nama: 'Fotografi Produk', tugasUtama: 'Mengambil foto produk' },
+      { id: 'sub-videografi', nama: 'Videografi', tugasUtama: 'Mengambil video produk dan konten' },
+      { id: 'sub-video-editing', nama: 'Video Editing', tugasUtama: 'Mengedit video konten (CapCut / Premiere)' },
+      { id: 'sub-desain-grafis', nama: 'Desain Grafis', tugasUtama: 'Membuat poster, feed, dan thumbnail' },
+      { id: 'sub-social-media-admin', nama: 'Social Media Admin', tugasUtama: 'Upload konten dan balas komentar' },
+      { id: 'sub-content-planner', nama: 'Content Planner', tugasUtama: 'Mengatur jadwal upload' },
+      { id: 'sub-evaluasi-konten', nama: 'Evaluasi Konten', tugasUtama: 'Menganalisis performa konten' },
+    ],
+    jadwalMateri: [
+      { id: 'jdl-kd-1', periode: 'Minggu 1', materi: 'Riset konten, tren pasar, dan dasar fotografi produk' },
+      { id: 'jdl-kd-2', periode: 'Minggu 2', materi: 'Copywriting (hook/caption/script), talent, dan pengambilan video' },
+      { id: 'jdl-kd-3', periode: 'Minggu 3', materi: 'Video editing (CapCut/Premiere), desain grafis promosi, dan content planner' },
+      { id: 'jdl-kd-4', periode: 'Minggu 4', materi: 'Social media admin, optimasi pemasaran produk, dan evaluasi performa konten' },
+    ],
+    targetHasil: [
+      'Minimal 20–30 video pendek',
+      'Minimal 15 desain promosi',
+      'Minimal 10 foto produk berkualitas',
+      'Kalender konten 1 bulan',
+      'Dasar editing video',
+      'Caption dan copywriting',
+      'Pemasaran produk',
+    ],
+  },
+  {
+    id: 'div-konveksi-produksi',
+    nama: 'Divisi Konveksi & Produksi',
+    durasiHari: 14,
+    periodeLabel: '14 Hari (Bulan 2 · Minggu 1–2)',
+    catatanSop:
+      'SOP Keselamatan Kerja (K3): Gunakan pelindung jari saat cutting & menjahit, matikan mesin jahit/obras/setrika saat istirahat, dan jaga kerapian alat tajam di meja kerja.',
+    subbabs: [
+      { id: 'sub-persiapan-bahan', nama: 'Persiapan Bahan', tugasUtama: 'Menyiapkan kain dan aksesoris' },
+      { id: 'sub-desain-pola', nama: 'Desain / Pola', tugasUtama: 'Membuat atau membaca pola' },
+      { id: 'sub-cutting', nama: 'Cutting', tugasUtama: 'Memotong bahan' },
+      { id: 'sub-sewing-jahit', nama: 'Sewing / Jahit', tugasUtama: 'Menjahit produk' },
+      { id: 'sub-obras', nama: 'Obras', tugasUtama: 'Merapikan tepi jahitan' },
+      { id: 'sub-finishing', nama: 'Finishing', tugasUtama: 'Memotong benang, pasang kancing, rapikan produk' },
+      { id: 'sub-qc-konveksi', nama: 'Quality Control', tugasUtama: 'Mengecek kualitas produk' },
+      { id: 'sub-setrika', nama: 'Setrika', tugasUtama: 'Merapikan produk' },
+      { id: 'sub-rekap-produksi', nama: 'Rekap Produksi', tugasUtama: 'Mencatat hasil produksi' },
+    ],
+    jadwalMateri: [
+      { id: 'jdl-kp-1', periode: 'Hari 1–2', materi: 'Orientasi bengkel konveksi, SOP keselamatan (K3), dan persiapan bahan' },
+      { id: 'jdl-kp-2', periode: 'Hari 3–5', materi: 'Membaca/membuat pola dan praktik cutting bahan sesuai ukuran' },
+      { id: 'jdl-kp-3', periode: 'Hari 6–9', materi: 'Praktik sewing (jahit) dan obras tepi jahitan secara presisi' },
+      { id: 'jdl-kp-4', periode: 'Hari 10–12', materi: 'Finishing (buang benang, kancing), setrika, dan Quality Control' },
+      { id: 'jdl-kp-5', periode: 'Hari 13–14', materi: 'Rekap hasil produksi harian dan evaluasi standar mutu konveksi' },
+    ],
+    targetHasil: [
+      'Memahami alur produksi konveksi dari persiapan bahan hingga produk siap edar',
+      'Terampil menyiapkan kain/aksesoris, membaca pola, dan melakukan cutting rapi',
+      'Mampu mengoperasikan jahit dasar (sewing) dan obras dengan aman',
+      'Menguasai tahap finishing dan setrika produk sesuai standar kerapian',
+      'Mampu melakukan Quality Control (QC) untuk memastikan tidak ada produk cacat',
+      'Tertib menyusun rekap jumlah dan kondisi hasil produksi harian',
+    ],
+  },
+  {
+    id: 'div-gudang-packing',
+    nama: 'Divisi Gudang & Packing',
+    durasiHari: 14,
+    periodeLabel: '14 Hari (Bulan 2 · Minggu 3–4)',
+    catatanSop:
+      'Pastikan setiap barang masuk/keluar tercatat langsung di buku/sistem inventory dan lakukan pengecekan ganda (double-check) label serta resi sebelum serah terima ke ekspedisi.',
+    subbabs: [
+      { id: 'sub-receiving', nama: 'Receiving', tugasUtama: 'Menerima barang masuk' },
+      { id: 'sub-checking-barang', nama: 'Checking Barang', tugasUtama: 'Mengecek jumlah dan kondisi' },
+      { id: 'sub-stock-opname', nama: 'Stock Opname', tugasUtama: 'Menghitung stok' },
+      { id: 'sub-inventory-admin', nama: 'Inventory Admin', tugasUtama: 'Mencatat stok masuk dan keluar' },
+      { id: 'sub-storage', nama: 'Storage', tugasUtama: 'Menata barang di gudang' },
+      { id: 'sub-picking', nama: 'Picking', tugasUtama: 'Mengambil barang sesuai pesanan' },
+      { id: 'sub-sorting', nama: 'Sorting', tugasUtama: 'Memilah barang' },
+      { id: 'sub-qc-gudang', nama: 'Quality Control', tugasUtama: 'Mengecek barang sebelum dikemas' },
+      { id: 'sub-packing', nama: 'Packing', tugasUtama: 'Mengemas barang' },
+      { id: 'sub-labeling', nama: 'Labeling', tugasUtama: 'Menempel label/resi' },
+      { id: 'sub-shipping', nama: 'Shipping', tugasUtama: 'Menyerahkan ke ekspedisi' },
+      { id: 'sub-rekap-pesanan', nama: 'Rekap Pesanan', tugasUtama: 'Mencatat pengiriman' },
+    ],
+    jadwalMateri: [
+      { id: 'jdl-gp-1', periode: 'Hari 1–3', materi: 'Receiving barang masuk, checking kondisi/jumlah, dan penataan storage' },
+      { id: 'jdl-gp-2', periode: 'Hari 4–6', materi: 'Administrasi inventory (stok masuk-keluar) dan praktik stock opname' },
+      { id: 'jdl-gp-3', periode: 'Hari 7–10', materi: 'Picking sesuai pesanan, sorting barang, dan Quality Control pra-kemas' },
+      { id: 'jdl-gp-4', periode: 'Hari 11–12', materi: 'Standar packing aman, labeling/penempelan resi, dan handover shipping' },
+      { id: 'jdl-gp-5', periode: 'Hari 13–14', materi: 'Rekap pesanan harian dan evaluasi akurasi stok serta ketepatan kirim' },
+    ],
+    targetHasil: [
+      'Memahami alur penerimaan barang (receiving) dan checking jumlah/kondisi',
+      'Terampil melakukan pencatatan inventory admin dan stock opname secara akurat',
+      'Mampu menata penyimpanan barang (storage) dengan sistem FIFO/rak yang rapi',
+      'Cepat dan teliti dalam proses picking, sorting, dan Quality Control pesanan',
+      'Menguasai teknik packing produk yang aman serta labeling/resi tanpa tertukar',
+      'Memahami prosedur serah terima paket ke kurir/ekspedisi (shipping)',
+      'Tertib membuat rekap pesanan dan laporan pengiriman harian',
+    ],
+  },
+];
+
+export const DEFAULT_INTERN_PROGRAM_CONFIG: InternProgramConfig = {
+  dailySchedule: DEFAULT_INTERN_DAILY_SCHEDULE,
+  divisions: DEFAULT_INTERN_DIVISIONS,
+};
 
 export const DEFAULT_INTERN_TRACKER_ITEMS: InternTrackerItem[] = [
   { id: 'sholat-subuh', label: 'Subuh', group: 'sholat', mode: 'jamaah', active: true },
@@ -86,6 +218,7 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
     'Rapor Akademik & Portofolio sedang dikunci sementara selama Pekan Ujian berlangsung hingga pengumuman nilai selesai. Tab Magang & Tracker Ibadah tetap dapat diisi setiap hari.',
   internTrackerItems: DEFAULT_INTERN_TRACKER_ITEMS,
   internHalamanPerJuz: 20,
+  internProgramConfig: DEFAULT_INTERN_PROGRAM_CONFIG,
 };
 
 export function generateRandomCbtToken(length = 6): string {

@@ -102,6 +102,7 @@ import {
   ConfirmDialogState,
   InternDailyLog,
   InternProfile,
+  InternProgramConfig,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -1499,6 +1500,51 @@ export default function App() {
     }
   };
 
+  const handleSaveInternProgramConfig = async (
+    programConfig: InternProgramConfig
+  ): Promise<boolean> => {
+    const currentItems = Array.isArray(tpl.internTrackerItems)
+      ? tpl.internTrackerItems
+      : DEFAULT_TEMPLATE_CONFIG.internTrackerItems || [];
+    const currentPerJuz = tpl.internHalamanPerJuz || 20;
+
+    if (previewSampleMode) {
+      setDb((prev) => ({
+        ...prev,
+        templateConfig: {
+          ...tpl,
+          internProgramConfig: programConfig,
+        },
+      }));
+      showToast('ok', 'Program, jadwal & divisi PKL diperbarui di mode pratinjau.');
+      return true;
+    }
+
+    if (!ensureOnlineForWrite()) return false;
+    setIsSyncing(true);
+    setSyncState('saving');
+    try {
+      const res = await saveInternTrackerConfigOnServer(
+        currentItems,
+        currentPerJuz,
+        programConfig
+      );
+      applyServerDatabase(res.data);
+      if (res.data.templateConfig) {
+        setPublicTemplateConfig(res.data.templateConfig);
+      }
+      setSyncState('saved');
+      showToast('ok', 'Pengaturan program, jadwal & divisi PKL tersimpan ke Google Sheets.');
+      return true;
+    } catch (err: any) {
+      setSyncState('error');
+      showToast('err', err.message || 'Gagal menyimpan pengaturan program PKL.');
+      return false;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const handleSaveUserAccess = (userAccess: UserAccess[]) => {
     if (previewSampleMode) {
       setDb({ ...db, userAccess });
@@ -1869,7 +1915,7 @@ export default function App() {
           <div className="max-w-6xl w-full mx-auto mb-4 p-3.5 rounded-2xl bg-[#0E2228] text-white border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3 text-sm shadow-md">
             <div className="flex items-center gap-2 font-semibold">
               <RefreshCw className="w-4 h-4 text-[#1DF27A] shrink-0" />
-              <span>Versi baru SIAKAD MDA tersedia. Muat ulang agar pembaruan aktif.</span>
+              <span>Pembaruan aplikasi tersedia — Muat ulang untuk menggunakan versi terbaru SIAKAD MDA.</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -1877,7 +1923,7 @@ export default function App() {
                 onClick={pwaUpdate.applyUpdate}
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1DF27A] text-slate-950 text-sm font-bold hover:bg-emerald-300"
               >
-                Muat Ulang
+                Muat Ulang Sekarang
               </button>
               <button
                 type="button"
@@ -2995,7 +3041,7 @@ export default function App() {
             <div className="p-3.5 rounded-2xl bg-[#0E2228] text-white border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3 text-sm shadow-sm">
               <div className="flex items-center gap-2 font-semibold">
                 <RefreshCw className="w-4 h-4 text-[#1DF27A] shrink-0" />
-                <span>Versi baru SIAKAD MDA tersedia. Muat ulang agar pembaruan aktif.</span>
+                <span>Pembaruan aplikasi tersedia — Muat ulang untuk menggunakan versi terbaru SIAKAD MDA.</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -3003,7 +3049,7 @@ export default function App() {
                   onClick={pwaUpdate.applyUpdate}
                   className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1DF27A] text-slate-950 text-sm font-bold hover:bg-emerald-300"
                 >
-                  Muat Ulang
+                  Muat Ulang Sekarang
                 </button>
                 <button
                   type="button"
@@ -3470,6 +3516,7 @@ export default function App() {
                 onSaveInternProfile={handleSaveInternProfile}
                 onSaveDailyLog={handleSaveInternDailyLog}
                 onSaveTrackerItems={handleSaveInternTrackerItems}
+                onSaveProgramConfig={handleSaveInternProgramConfig}
                 onOpenPrintInternReport={(id) => setInternReportStudentId(id)}
               />
             ))}

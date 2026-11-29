@@ -13,6 +13,7 @@ import { normalizeDisplayImageUrl } from '../utils/imageHelper';
 import {
   buildMutabaahMatrixData,
   computeInternTrackerStats,
+  computeStudentDivisionCompetence,
   computeTilawahProgress,
   formatMagangPeriodRange,
   formatMonthYearIndonesia,
@@ -25,6 +26,7 @@ import {
   type MutabaahMatrixResult,
   normalizeExternalMediaUrl,
   resolveInternHalamanPerJuz,
+  resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
 } from '../utils/internship';
@@ -146,8 +148,18 @@ function estimateTwoColJournalRowHeightPx(log: InternDailyLog): number {
     ? Math.max(1, Math.ceil(kejadianText.length / 26)) * 12 + 24
     : 0;
   const tilawahHalaman = resolveLogTilawahHalaman(log);
+  const hasDivisionBadge = Boolean(log.divisionName);
+  const hasScheduleBadge =
+    Array.isArray(log.completedScheduleIds) && log.completedScheduleIds.length > 0;
   const leftHeight =
-    52 + (tilawahHalaman > 0 ? 18 : 0) + kejadianLeftHeight;
+    52 +
+    (tilawahHalaman > 0 ? 18 : 0) +
+    (hasDivisionBadge ? 22 : 0) +
+    (hasScheduleBadge ? 18 : 0) +
+    kejadianLeftHeight;
+
+  const subbabCount = Array.isArray(log.completedSubbabIds) ? log.completedSubbabIds.length : 0;
+  const subbabStripHeight = subbabCount > 0 ? Math.ceil(subbabCount / 4) * 18 + 14 : 0;
 
   let blockLinesHeight = 0;
   for (const def of INTERN_HOURLY_BLOCK_DEFS) {
@@ -167,30 +179,39 @@ function estimateTwoColJournalRowHeightPx(log: InternDailyLog): number {
   const photoHeight = fotoCount > 0 ? 116 : 0;
   const videoHeight = normalizeExternalMediaUrl(log.videoUrl) ? 34 : 0;
 
-  return Math.max(leftHeight, blockLinesHeight + noteHeight + photoHeight + videoHeight) + 22;
+  return (
+    Math.max(
+      leftHeight,
+      subbabStripHeight + blockLinesHeight + noteHeight + photoHeight + videoHeight
+    ) + 22
+  );
 }
 
 interface InternPageSpec {
   type: 'summary' | 'journal';
   logs: InternDailyLog[];
   showOverflowSecondMatrix?: boolean;
+  showProgramRecap?: boolean;
   showSignature: boolean;
 }
 
 function buildInternPdfPages(
   logs: InternDailyLog[],
   itemsCount: number,
-  hasSecondMatrixBlock: boolean
+  hasSecondMatrixBlock: boolean,
+  divisionsCount = 0
 ): InternPageSpec[] {
+  const hasProgramRecap = divisionsCount > 0;
   const singleMatrixPage1WithSigPossible =
-    logs.length === 0 && !hasSecondMatrixBlock && itemsCount <= 12;
+    logs.length === 0 && !hasSecondMatrixBlock && !hasProgramRecap && itemsCount <= 12;
 
-  if (logs.length === 0 && !hasSecondMatrixBlock) {
+  if (logs.length === 0 && !hasSecondMatrixBlock && !hasProgramRecap) {
     return [
       {
         type: 'summary',
         logs: [],
         showOverflowSecondMatrix: false,
+        showProgramRecap: false,
         showSignature: singleMatrixPage1WithSigPossible,
       },
       ...(singleMatrixPage1WithSigPossible
@@ -200,6 +221,7 @@ function buildInternPdfPages(
               type: 'journal' as const,
               logs: [],
               showOverflowSecondMatrix: false,
+              showProgramRecap: false,
               showSignature: true,
             },
           ]),
@@ -212,6 +234,7 @@ function buildInternPdfPages(
       type: 'summary',
       logs: [],
       showOverflowSecondMatrix: false,
+      showProgramRecap: false,
       showSignature: false,
     },
   ];
@@ -219,19 +242,33 @@ function buildInternPdfPages(
   const journalPageBudget = 875;
   const signatureNeededPx = 175;
   const secondMatrixReservePx = secondMatrixNeedsPage2 ? itemsCount * 22 + 70 : 0;
+  const programRecapReservePx = hasProgramRecap
+    ? Math.min(265, 62 + Math.ceil(divisionsCount / 3) * 165)
+    : 0;
 
-  let currentBudget = journalPageBudget - secondMatrixReservePx;
+  let currentBudget = journalPageBudget - secondMatrixReservePx - programRecapReservePx;
   let currentLogs: InternDailyLog[] = [];
   let usedPx = 0;
   let firstJournalPage = true;
 
   if (logs.length === 0) {
+    const fitsSigOnPage2 = secondMatrixReservePx + programRecapReservePx + signatureNeededPx <= journalPageBudget;
     pages.push({
       type: 'journal',
       logs: [],
       showOverflowSecondMatrix: secondMatrixNeedsPage2,
-      showSignature: true,
+      showProgramRecap: hasProgramRecap,
+      showSignature: fitsSigOnPage2,
     });
+    if (!fitsSigOnPage2) {
+      pages.push({
+        type: 'journal',
+        logs: [],
+        showOverflowSecondMatrix: false,
+        showProgramRecap: false,
+        showSignature: true,
+      });
+    }
     return pages;
   }
 
@@ -242,6 +279,20 @@ function buildInternPdfPages(
         type: 'journal',
         logs: currentLogs,
         showOverflowSecondMatrix: firstJournalPage && secondMatrixNeedsPage2,
+        showProgramRecap: firstJournalPage && hasProgramRecap,
+        showSignature: false,
+      });
+      firstJournalPage = false;
+      currentLogs = [log];
+      currentBudget = journalPageBudget;
+      usedPx = rowH;
+    } else if (currentLogs.length === 0 && usedPx + rowH > currentBudget && firstJournalPage) {
+      // First journal page was tightly filled by overflow matrix + program recap; place logs on next page
+      pages.push({
+        type: 'journal',
+        logs: [],
+        showOverflowSecondMatrix: secondMatrixNeedsPage2,
+        showProgramRecap: hasProgramRecap,
         showSignature: false,
       });
       firstJournalPage = false;
@@ -260,6 +311,7 @@ function buildInternPdfPages(
       type: 'journal',
       logs: currentLogs,
       showOverflowSecondMatrix: firstJournalPage && secondMatrixNeedsPage2,
+      showProgramRecap: firstJournalPage && hasProgramRecap,
       showSignature: fitsSignature,
     });
     if (!fitsSignature) {
@@ -267,6 +319,7 @@ function buildInternPdfPages(
         type: 'journal',
         logs: [],
         showOverflowSecondMatrix: false,
+        showProgramRecap: false,
         showSignature: true,
       });
     }
@@ -449,6 +502,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   }, [availableMonths, preferredInitialMonth, selectedMatrixMonth]);
 
   const trackerItems = useMemo(() => resolveInternTrackerItems(tpl), [tpl]);
+  const programConfig = useMemo(() => resolveInternProgramConfig(tpl), [tpl]);
   const sholatItems = useMemo(
     () => trackerItems.filter((it) => it.group === 'sholat'),
     [trackerItems]
@@ -467,6 +521,19 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
     () => computeTilawahProgress(studentLogs, halamanPerJuz),
     [studentLogs, halamanPerJuz]
   );
+  const competenceSummary = useMemo(
+    () => computeStudentDivisionCompetence(studentLogs, programConfig),
+    [studentLogs, programConfig]
+  );
+  const subbabNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of programConfig.divisions) {
+      for (const sb of d.subbabs) {
+        map.set(sb.id, sb.nama);
+      }
+    }
+    return map;
+  }, [programConfig]);
 
   const matrixFirstHalf = useMemo(
     () => buildMutabaahMatrixData(studentLogs, trackerItems, selectedMatrixMonth, '1-15'),
@@ -485,8 +552,14 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
 
   const pages = useMemo(
-    () => buildInternPdfPages(studentLogs, trackerItems.length, showSecondHalfBlock),
-    [studentLogs, trackerItems.length, showSecondHalfBlock]
+    () =>
+      buildInternPdfPages(
+        studentLogs,
+        trackerItems.length,
+        showSecondHalfBlock,
+        programConfig.divisions.length
+      ),
+    [studentLogs, trackerItems.length, showSecondHalfBlock, programConfig.divisions.length]
   );
 
   if (!student) {
@@ -1077,6 +1150,67 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           </div>
                         )}
 
+                        {page.showProgramRecap && competenceSummary.divisions.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div
+                                className="inline-block text-slate-950 font-bold text-[10px] px-3 py-1 rounded-full tracking-wide"
+                                style={{ backgroundColor: theme.sectionSky }}
+                              >
+                                REKAP KETERCAPAIAN DIVISI, SUBBAB &amp; TARGET HASIL PKL (LPJ)
+                              </div>
+                              <div className="text-[9.5px] font-bold text-emerald-900 tabular-nums">
+                                Total: {competenceSummary.completedSubbabsCount} /{' '}
+                                {competenceSummary.totalSubbabs} Subbab (
+                                {competenceSummary.overallPct}%) · Jadwal:{' '}
+                                {competenceSummary.logsWithScheduleCount} hari
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2">
+                              {competenceSummary.divisions.map((item) => (
+                                <div
+                                  key={`pdf-div-${item.division.id}`}
+                                  className="bg-white/95 border border-[#728C81] rounded-lg p-2 space-y-1 text-[8.5px]"
+                                >
+                                  <div className="flex items-start justify-between gap-1">
+                                    <div className="font-bold text-slate-950 leading-tight">
+                                      {item.division.nama}
+                                    </div>
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-white font-bold tabular-nums shrink-0"
+                                      style={{ backgroundColor: theme.darkPill }}
+                                    >
+                                      {item.completedCount}/{item.totalCount}
+                                    </span>
+                                  </div>
+                                  <div className="text-[8px] text-slate-500 tabular-nums">
+                                    {item.division.durasiHari} Hr ·{' '}
+                                    {item.division.periodeLabel || 'PKL'}
+                                  </div>
+                                  <div className="text-[8px] leading-tight text-slate-700">
+                                    <span className="font-bold text-emerald-800">Subbab: </span>
+                                    {item.completedSubbabIds.length > 0
+                                      ? item.completedSubbabIds
+                                          .map((sid) => `✓ ${subbabNameById.get(sid) || sid}`)
+                                          .join(', ')
+                                      : 'Belum tercatat'}
+                                  </div>
+                                  {item.division.targetHasil.length > 0 && (
+                                    <div className="text-[7.5px] leading-tight text-slate-600 border-t border-slate-200 pt-1">
+                                      <span className="font-bold text-slate-800">Target: </span>
+                                      {item.division.targetHasil.slice(0, 2).join('; ')}
+                                      {item.division.targetHasil.length > 2
+                                        ? ` (+${item.division.targetHasil.length - 2} target)`
+                                        : ''}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {(page.logs.length > 0 || !page.showSignature) && (
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
@@ -1160,6 +1294,19 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                             </div>
                                           )}
 
+                                          {log.divisionName && (
+                                            <div className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-[8px] font-bold text-slate-800 leading-tight">
+                                              {log.divisionName}
+                                            </div>
+                                          )}
+
+                                          {Array.isArray(log.completedScheduleIds) &&
+                                            log.completedScheduleIds.length > 0 && (
+                                              <div className="inline-block px-1.5 py-0.5 rounded bg-[#E8FAF3] border border-emerald-200 text-[8px] font-bold text-emerald-900 tabular-nums">
+                                                Jadwal: {log.completedScheduleIds.length} sesi
+                                              </div>
+                                            )}
+
                                           {(log.kejadianPenting || '').trim() && (
                                             <div className="p-1.5 rounded bg-amber-50 border border-amber-200 text-[8.5px] text-amber-950 leading-snug">
                                               <div className="font-bold text-amber-900">
@@ -1171,6 +1318,18 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                         </td>
 
                                         <td className="border border-slate-300 px-3 py-2 align-top space-y-1.5">
+                                          {Array.isArray(log.completedSubbabIds) &&
+                                            log.completedSubbabIds.length > 0 && (
+                                              <div className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-[8.5px] text-emerald-950 leading-snug">
+                                                <strong className="text-emerald-900">
+                                                  Subbab PKL:{' '}
+                                                </strong>
+                                                {log.completedSubbabIds
+                                                  .map((sid) => `✓ ${subbabNameById.get(sid) || sid}`)
+                                                  .join(', ')}
+                                              </div>
+                                            )}
+
                                           {INTERN_HOURLY_BLOCK_DEFS.map((def) => {
                                             const text = (log.hourlyBlocks?.[def.key] || '').trim();
                                             if (!text) return null;
