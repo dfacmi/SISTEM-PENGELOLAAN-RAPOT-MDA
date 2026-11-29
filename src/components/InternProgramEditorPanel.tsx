@@ -31,6 +31,7 @@ import type {
 } from '../types/mda';
 import { extractUniqueClasses, matchesClassFilter } from '../utils/grading';
 import {
+  buildGeneralFourStagesForDivision,
   cloneInternProgramConfig,
   cloneStudentPlacements,
   getInternTargetKey,
@@ -1165,14 +1166,36 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                       <span>Jadwal Pembelajaran ({activeDivision.jadwalMateri.length})</span>
                     </div>
                     {canManage && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAddJadwal((v) => !v)}
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Tambah</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {(activeDivision.jadwalMateri.length > 5 ||
+                          activeDivision.jadwalMateri.some((j) =>
+                            /^(Hari|Minggu)\s+\d+/i.test(j.periode.trim())
+                          )) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateDivision(activeDivision.id, (d) => ({
+                                ...d,
+                                jadwalMateri: buildGeneralFourStagesForDivision(d.id, d.nama),
+                              }));
+                              setStatusNotice(
+                                `Jadwal ${activeDivision.nama} diringkas menjadi 4 Tahap Umum. Klik "Simpan Perubahan" untuk menyimpan.`
+                              );
+                            }}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-100"
+                          >
+                            4 Tahap Umum
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowAddJadwal((v) => !v)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Tambah</span>
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -1182,7 +1205,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                         type="text"
                         value={newJadwalPeriode}
                         onChange={(e) => setNewJadwalPeriode(e.target.value)}
-                        placeholder="Periode (misal: Minggu 1)"
+                        placeholder="Tahap (misal: Tahap 1 — Pengenalan & Dasar)"
                         className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-lg"
                       />
                       <textarea

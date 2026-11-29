@@ -595,6 +595,77 @@ export function cloneInternProgramConfig(
   };
 }
 
+function isLegacySeededJadwal(
+  divId: string,
+  jadwalMateri: InternDivision['jadwalMateri']
+): boolean {
+  if (jadwalMateri.length === 0) return false;
+  // Detect old 10-14 daily rows ("Hari 1", "Hari 2", ...)
+  if (
+    jadwalMateri.length >= 10 &&
+    jadwalMateri.every((jm) => /^Hari\s+\d+$/i.test(jm.periode.trim()))
+  ) {
+    return true;
+  }
+  // Detect unmodified previous 5-row Hari 1-2..13-14 or Minggu 1..4 seeded defaults
+  if (
+    divId === 'div-konveksi-produksi' &&
+    jadwalMateri.length === 5 &&
+    jadwalMateri.every((jm, idx) => jm.id === `jdl-kp-${idx + 1}` && /^Hari\s+/i.test(jm.periode))
+  ) {
+    return true;
+  }
+  if (
+    divId === 'div-gudang-packing' &&
+    jadwalMateri.length === 5 &&
+    jadwalMateri.every((jm, idx) => jm.id === `jdl-gp-${idx + 1}` && /^Hari\s+/i.test(jm.periode))
+  ) {
+    return true;
+  }
+  if (
+    divId === 'div-konten-digital' &&
+    jadwalMateri.length === 4 &&
+    jadwalMateri.every((jm, idx) => jm.id === `jdl-kd-${idx + 1}` && /^Minggu\s+\d+$/i.test(jm.periode))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function buildGeneralFourStagesForDivision(
+  divId: string,
+  divName: string
+): InternDivision['jadwalMateri'] {
+  const preset = DEFAULT_INTERN_PROGRAM_CONFIG.divisions.find((d) => d.id === divId);
+  if (preset) {
+    return preset.jadwalMateri.map((jm) => ({ ...jm }));
+  }
+  const cleanName = (divName || 'Divisi PKL').replace(/^Divisi\s+/i, '').trim();
+  const stamp = Date.now().toString(36);
+  return [
+    {
+      id: `jdl-${stamp}-1`,
+      periode: 'Tahap 1 — Pengenalan & Dasar',
+      materi: `Orientasi alur kerja, SOP, dan dasar kompetensi ${cleanName}`,
+    },
+    {
+      id: `jdl-${stamp}-2`,
+      periode: 'Tahap 2 — Praktik Inti / Teknis',
+      materi: `Praktik teknis pekerjaan inti pada ${cleanName} dengan pendampingan`,
+    },
+    {
+      id: `jdl-${stamp}-3`,
+      periode: 'Tahap 3 — Produksi / Operasional',
+      materi: `Eksekusi operasional harian, quality control, dan penyelesaian target ${cleanName}`,
+    },
+    {
+      id: `jdl-${stamp}-4`,
+      periode: 'Tahap 4 — Evaluasi & Mandiri',
+      materi: `Pelaksanaan mandiri, rekap hasil kerja, dan evaluasi capaian ${cleanName}`,
+    },
+  ];
+}
+
 export function sanitizeInternProgramConfig(
   raw?: Partial<InternProgramConfig> | null
 ): InternProgramConfig {
@@ -614,6 +685,7 @@ export function sanitizeInternProgramConfig(
   const rawDivisions = Array.isArray(raw?.divisions) ? raw!.divisions : fallback.divisions;
   const divisions: InternDivision[] = rawDivisions
     .map((div, dIdx) => {
+      const divId = String(div?.id || `div-${dIdx + 1}`).trim().slice(0, 80);
       const durasiNum = Number(div?.durasiHari);
       const subbabs = (Array.isArray(div?.subbabs) ? div.subbabs : [])
         .map((sb, sIdx) => ({
@@ -623,7 +695,7 @@ export function sanitizeInternProgramConfig(
         }))
         .filter((sb) => sb.nama.length > 0);
 
-      const jadwalMateri = (Array.isArray(div?.jadwalMateri) ? div.jadwalMateri : [])
+      const rawJadwalMateri = (Array.isArray(div?.jadwalMateri) ? div.jadwalMateri : [])
         .map((jm, jIdx) => ({
           id: String(jm?.id || `jdl-${dIdx + 1}-${jIdx + 1}`).trim().slice(0, 80),
           periode: String(jm?.periode || '').trim().slice(0, 60),
@@ -631,12 +703,18 @@ export function sanitizeInternProgramConfig(
         }))
         .filter((jm) => jm.periode.length > 0 || jm.materi.length > 0);
 
+      const fallbackMatch = fallback.divisions.find((d) => d.id === divId);
+      const jadwalMateri =
+        fallbackMatch && isLegacySeededJadwal(divId, rawJadwalMateri)
+          ? fallbackMatch.jadwalMateri.map((jm) => ({ ...jm }))
+          : rawJadwalMateri;
+
       const targetHasil = (Array.isArray(div?.targetHasil) ? div.targetHasil : [])
         .map((t) => String(t || '').trim().slice(0, 220))
         .filter((t) => t.length > 0);
 
       return {
-        id: String(div?.id || `div-${dIdx + 1}`).trim().slice(0, 80),
+        id: divId,
         nama: String(div?.nama || '').trim().slice(0, 140),
         durasiHari:
           Number.isFinite(durasiNum) && durasiNum > 0

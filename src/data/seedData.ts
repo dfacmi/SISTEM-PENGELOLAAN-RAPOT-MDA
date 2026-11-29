@@ -43,10 +43,10 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
       { id: 'sub-evaluasi-konten', nama: 'Evaluasi Konten', tugasUtama: 'Menganalisis performa konten' },
     ],
     jadwalMateri: [
-      { id: 'jdl-kd-1', periode: 'Minggu 1', materi: 'Riset konten, tren pasar, dan dasar fotografi produk' },
-      { id: 'jdl-kd-2', periode: 'Minggu 2', materi: 'Copywriting (hook/caption/script), talent, dan pengambilan video' },
-      { id: 'jdl-kd-3', periode: 'Minggu 3', materi: 'Video editing (CapCut/Premiere), desain grafis promosi, dan content planner' },
-      { id: 'jdl-kd-4', periode: 'Minggu 4', materi: 'Social media admin, optimasi pemasaran produk, dan evaluasi performa konten' },
+      { id: 'jdl-kd-1', periode: 'Tahap 1 — Pengenalan & Dasar', materi: 'Riset konten, tren pasar, dan dasar fotografi produk' },
+      { id: 'jdl-kd-2', periode: 'Tahap 2 — Praktik Inti / Teknis', materi: 'Copywriting (hook/caption/script), talent, dan pengambilan video' },
+      { id: 'jdl-kd-3', periode: 'Tahap 3 — Produksi & Publikasi', materi: 'Video editing (CapCut/Premiere), desain grafis promosi, dan content planner' },
+      { id: 'jdl-kd-4', periode: 'Tahap 4 — Evaluasi & Mandiri', materi: 'Social media admin, optimasi pemasaran produk, dan evaluasi performa konten' },
     ],
     targetHasil: [
       'Minimal 20–30 video pendek',
@@ -77,11 +77,10 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
       { id: 'sub-rekap-produksi', nama: 'Rekap Produksi', tugasUtama: 'Mencatat hasil produksi' },
     ],
     jadwalMateri: [
-      { id: 'jdl-kp-1', periode: 'Hari 1–2', materi: 'Orientasi bengkel konveksi, SOP keselamatan (K3), dan persiapan bahan' },
-      { id: 'jdl-kp-2', periode: 'Hari 3–5', materi: 'Membaca/membuat pola dan praktik cutting bahan sesuai ukuran' },
-      { id: 'jdl-kp-3', periode: 'Hari 6–9', materi: 'Praktik sewing (jahit) dan obras tepi jahitan secara presisi' },
-      { id: 'jdl-kp-4', periode: 'Hari 10–12', materi: 'Finishing (buang benang, kancing), setrika, dan Quality Control' },
-      { id: 'jdl-kp-5', periode: 'Hari 13–14', materi: 'Rekap hasil produksi harian dan evaluasi standar mutu konveksi' },
+      { id: 'jdl-kp-1', periode: 'Tahap 1 — Pengenalan & Dasar', materi: 'Orientasi bengkel konveksi, SOP keselamatan (K3), dan persiapan bahan' },
+      { id: 'jdl-kp-2', periode: 'Tahap 2 — Praktik Inti / Teknis', materi: 'Membaca/membuat pola dan praktik cutting bahan sesuai ukuran' },
+      { id: 'jdl-kp-3', periode: 'Tahap 3 — Produksi / Operasional', materi: 'Praktik sewing (jahit), obras tepi jahitan, finishing, dan setrika produk' },
+      { id: 'jdl-kp-4', periode: 'Tahap 4 — Evaluasi & Mandiri', materi: 'Quality Control (QC) kelayakan produk, rekap hasil produksi, dan evaluasi mutu' },
     ],
     targetHasil: [
       'Memahami alur produksi konveksi dari persiapan bahan hingga produk siap edar',
@@ -114,11 +113,10 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
       { id: 'sub-rekap-pesanan', nama: 'Rekap Pesanan', tugasUtama: 'Mencatat pengiriman' },
     ],
     jadwalMateri: [
-      { id: 'jdl-gp-1', periode: 'Hari 1–3', materi: 'Receiving barang masuk, checking kondisi/jumlah, dan penataan storage' },
-      { id: 'jdl-gp-2', periode: 'Hari 4–6', materi: 'Administrasi inventory (stok masuk-keluar) dan praktik stock opname' },
-      { id: 'jdl-gp-3', periode: 'Hari 7–10', materi: 'Picking sesuai pesanan, sorting barang, dan Quality Control pra-kemas' },
-      { id: 'jdl-gp-4', periode: 'Hari 11–12', materi: 'Standar packing aman, labeling/penempelan resi, dan handover shipping' },
-      { id: 'jdl-gp-5', periode: 'Hari 13–14', materi: 'Rekap pesanan harian dan evaluasi akurasi stok serta ketepatan kirim' },
+      { id: 'jdl-gp-1', periode: 'Tahap 1 — Pengenalan & Dasar', materi: 'Receiving barang masuk, checking kondisi/jumlah, dan penataan storage' },
+      { id: 'jdl-gp-2', periode: 'Tahap 2 — Praktik Inti / Teknis', materi: 'Administrasi inventory (stok masuk-keluar) dan praktik stock opname' },
+      { id: 'jdl-gp-3', periode: 'Tahap 3 — Produksi / Operasional', materi: 'Picking pesanan, sorting, QC pra-kemas, packing aman, dan labeling/resi' },
+      { id: 'jdl-gp-4', periode: 'Tahap 4 — Evaluasi & Mandiri', materi: 'Handover shipping ke ekspedisi, rekap pesanan harian, dan evaluasi akurasi stok' },
     ],
     targetHasil: [
       'Memahami alur penerimaan barang (receiving) dan checking jumlah/kondisi',

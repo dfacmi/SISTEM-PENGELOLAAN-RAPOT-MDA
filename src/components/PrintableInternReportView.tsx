@@ -41,7 +41,8 @@ import { MdaLogo } from './MdaLogo';
 
 const A4_WIDTH_PX = 794;
 const A4_HEIGHT_PX = 1123;
-const PDF_FONT_FAMILY = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+const PDF_FONT_FAMILY = 'Arial, Helvetica, sans-serif';
+const SECTION_PILL_BLUE = '#0099e5';
 const TRANSPARENT_PIXEL =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -243,32 +244,40 @@ export function computeDivisionTargetStats(
   return { tercapaiCount, prosesCount, belumCount, totalCount, pct };
 }
 
+function countWrappedLines(text: string, charsPerLine: number): number {
+  const clean = (text || '').trim();
+  if (!clean) return 0;
+  return clean
+    .split(/\r?\n/)
+    .reduce((sum, part) => sum + Math.max(1, Math.ceil(part.trim().length / charsPerLine)), 0);
+}
+
 function estimateJournalTableRowHeightPx(log: InternDailyLog): number {
   const col1Lines = 4; // Date + Sholat/Amal
   const subbabCount = Array.isArray(log.completedSubbabIds) ? log.completedSubbabIds.length : 0;
   const col2Height = (log.divisionName ? 18 : 0) + (subbabCount > 0 ? Math.ceil(subbabCount / 2) * 14 + 10 : 18);
 
   const tilawahHalaman = resolveLogTilawahHalaman(log);
-  let blockLinesHeight = tilawahHalaman > 0 ? 18 : 0;
+  let blockLinesHeight = 0;
   for (const def of INTERN_HOURLY_BLOCK_DEFS) {
     const val = (log.hourlyBlocks?.[def.key] || '').trim();
     if (!val) continue;
-    const lines = Math.max(1, Math.ceil(val.length / 46));
+    const lines = Math.max(1, countWrappedLines(val, 38));
     blockLinesHeight += lines * 14 + 4;
   }
   if ((log.kejadianPenting || '').trim()) {
-    blockLinesHeight += Math.max(1, Math.ceil((log.kejadianPenting || '').length / 44)) * 14 + 14;
+    blockLinesHeight += Math.max(1, countWrappedLines(log.kejadianPenting || '', 36)) * 14 + 14;
   }
   if ((log.catatanPembimbing || '').trim()) {
-    blockLinesHeight += Math.max(1, Math.ceil((log.catatanPembimbing || '').length / 44)) * 14 + 14;
+    blockLinesHeight += Math.max(1, countWrappedLines(log.catatanPembimbing || '', 36)) * 14 + 14;
   }
-  if (blockLinesHeight === 0) blockLinesHeight = 24;
+  if (blockLinesHeight === 0 && tilawahHalaman === 0) blockLinesHeight = 24;
 
   const fotoCount = Array.isArray(log.fotoUrls) ? log.fotoUrls.filter(Boolean).slice(0, 2).length : 0;
   const videoHeight = normalizeExternalMediaUrl(log.videoUrl) ? 28 : 0;
-  const col4Height = (fotoCount > 0 ? 64 : 0) + videoHeight;
+  const col5Height = (fotoCount > 0 ? 64 : 0) + videoHeight;
 
-  return Math.max(col1Lines * 14 + 10, col2Height, blockLinesHeight, col4Height) + 14;
+  return Math.max(col1Lines * 14 + 12, col2Height, blockLinesHeight, col5Height) + 18;
 }
 
 interface InternPageSpec {
@@ -415,13 +424,13 @@ const Page1MiniKpiDonut: React.FC<{
   darkColor: string;
 }> = ({ title, pct, primaryText, secondaryText, accentColor, darkColor }) => {
   const safePct = Math.max(0, Math.min(100, Math.round(pct)));
-  const r = 19;
+  const r = 18;
   const c = 2 * Math.PI * r;
   const dashOffset = c - (safePct / 100) * c;
 
   return (
-    <div className="bg-white border border-slate-300 rounded-lg px-2.5 py-2 flex items-center gap-2.5 min-w-0">
-      <div className="relative w-[46px] h-[46px] shrink-0">
+    <div className="bg-white border border-[#0f766e]/40 rounded-lg px-2 py-2 flex items-center gap-2 min-w-0">
+      <div className="relative w-[42px] h-[42px] shrink-0">
         <svg viewBox="0 0 48 48" className="w-full h-full -rotate-90">
           <circle cx="24" cy="24" r={r} fill="none" stroke="#e2e8f0" strokeWidth="5.5" />
           <circle
@@ -437,20 +446,22 @@ const Page1MiniKpiDonut: React.FC<{
           />
         </svg>
         <div
-          className="absolute inset-0 flex items-center justify-center text-[10.5px] font-bold tabular-nums"
+          className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums"
           style={{ color: darkColor }}
         >
           {safePct}%
         </div>
       </div>
-      <div className="min-w-0 leading-tight">
-        <div className="text-[9.5px] font-bold uppercase tracking-wide text-slate-600 truncate">
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="text-[8.5px] font-bold uppercase tracking-normal text-[#064e3b] whitespace-nowrap">
           {title}
         </div>
-        <div className="text-[11px] font-bold text-[#1e293b] tabular-nums truncate mt-0.5">
+        <div className="text-[10.5px] font-bold text-[#0f172a] tabular-nums whitespace-nowrap mt-0.5">
           {primaryText}
         </div>
-        <div className="text-[9.5px] text-slate-500 tabular-nums truncate">{secondaryText}</div>
+        <div className="text-[9px] text-slate-600 tabular-nums whitespace-nowrap">
+          {secondaryText}
+        </div>
       </div>
     </div>
   );
@@ -460,7 +471,8 @@ const MatrixBlockTable: React.FC<{
   matrix: MutabaahMatrixResult;
   summaryHeaderLabel: string;
   fullMonthRowsByItemId?: Map<string, { yesCount: number; answeredCount: number }>;
-}> = ({ matrix, summaryHeaderLabel, fullMonthRowsByItemId }) => {
+  rowPadClass?: string;
+}> = ({ matrix, summaryHeaderLabel, fullMonthRowsByItemId, rowPadClass = 'py-1.5' }) => {
   const startDay = matrix.dayNumbers[0] || 1;
   const endDay = matrix.dayNumbers[matrix.dayNumbers.length - 1] || startDay;
 
@@ -473,25 +485,25 @@ const MatrixBlockTable: React.FC<{
         <tr className="bg-[#5E746C] text-white">
           <th
             rowSpan={2}
-            className="border border-slate-400 px-1 py-1 text-center font-bold w-[26px]"
+            className="border border-slate-400 px-1 py-1.5 text-center font-bold w-[26px]"
           >
             No
           </th>
           <th
             rowSpan={2}
-            className="border border-slate-400 px-2 py-1 text-left font-bold w-[206px]"
+            className="border border-slate-400 px-2.5 py-1.5 text-left font-bold w-[216px]"
           >
             Kegiatan Ibadah &amp; Amal
           </th>
           <th
             colSpan={matrix.dayNumbers.length}
-            className="border border-slate-400 px-1 py-0.5 text-center font-bold tracking-wide"
+            className="border border-slate-400 px-1 py-1 text-center font-bold tracking-wide"
           >
             Tanggal {startDay} – {endDay} ({matrix.monthLabel})
           </th>
           <th
             rowSpan={2}
-            className="border border-slate-400 px-1 py-1 text-center font-bold w-[92px] leading-tight"
+            className="border border-slate-400 px-1 py-1.5 text-center font-bold w-[90px] leading-tight"
           >
             {summaryHeaderLabel}
           </th>
@@ -502,7 +514,7 @@ const MatrixBlockTable: React.FC<{
             return (
               <th
                 key={d}
-                className={`border border-slate-400 py-0.5 px-0 text-center font-bold tabular-nums text-[10px] ${
+                className={`border border-slate-400 py-1 px-0 text-center font-bold tabular-nums text-[10px] ${
                   hasLog ? 'text-[#1DF27A]' : 'text-slate-100'
                 }`}
               >
@@ -513,7 +525,7 @@ const MatrixBlockTable: React.FC<{
         </tr>
       </thead>
       <tbody>
-        {matrix.rows.map((row) => {
+        {matrix.rows.map((row, rIdx) => {
           const fullRow = fullMonthRowsByItemId?.get(row.item.id);
           const displayYes = fullRow ? fullRow.yesCount : row.yesCount;
           const displayAnswered = fullRow ? fullRow.answeredCount : row.answeredCount;
@@ -521,11 +533,15 @@ const MatrixBlockTable: React.FC<{
             displayAnswered > 0 ? Math.round((displayYes / displayAnswered) * 100) : 0;
 
           return (
-            <tr key={row.item.id} className="bg-white">
-              <td className="border border-slate-300 px-1 py-1 text-center font-bold text-slate-600 tabular-nums">
+            <tr key={row.item.id} className={rIdx % 2 === 1 ? 'bg-[#f4faf7]' : 'bg-white'}>
+              <td
+                className={`border border-slate-300 px-1 ${rowPadClass} text-center font-bold text-slate-600 tabular-nums`}
+              >
                 {row.no}
               </td>
-              <td className="border border-slate-300 px-2 py-1 font-normal text-[#1e293b] whitespace-normal break-words leading-snug">
+              <td
+                className={`border border-slate-300 px-2.5 ${rowPadClass} font-normal text-[#1e293b] whitespace-normal break-words leading-snug`}
+              >
                 {row.item.label}
               </td>
               {row.cells.map((cell, cIdx) => {
@@ -533,11 +549,11 @@ const MatrixBlockTable: React.FC<{
                 return (
                   <td
                     key={`${row.item.id}-${dNum}`}
-                    className={`border border-slate-300 py-1 px-0 text-center font-bold tabular-nums ${
+                    className={`border border-slate-300 ${rowPadClass} px-0 text-center font-bold tabular-nums ${
                       cell === 'yes'
-                        ? 'bg-emerald-50/70 text-emerald-700'
+                        ? 'bg-emerald-50/75 text-emerald-700'
                         : cell === 'no'
-                          ? 'bg-rose-50/70 text-rose-600'
+                          ? 'bg-rose-50/75 text-rose-600'
                           : 'text-slate-300'
                     }`}
                   >
@@ -545,7 +561,9 @@ const MatrixBlockTable: React.FC<{
                   </td>
                 );
               })}
-              <td className="border border-slate-300 px-1 py-1 text-center font-bold tabular-nums bg-slate-50/60 text-[#1e293b] whitespace-nowrap text-[10px]">
+              <td
+                className={`border border-slate-300 px-1 ${rowPadClass} text-center font-bold tabular-nums text-[#1e293b] whitespace-nowrap text-[10px]`}
+              >
                 <span className="text-emerald-700">{displayYes}</span>
                 <span className="text-slate-400 font-normal">/{displayAnswered}</span>
                 <span className="text-slate-700 ml-0.5">({rowPct}%)</span>
@@ -891,13 +909,13 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
 
   const MdaInternFooter = ({ pageNum, totalPages }: { pageNum: number; totalPages: number }) => (
     <div
-      className="mt-auto shrink-0 px-7 py-2 flex items-center justify-between gap-4 text-[10px] text-slate-950 border-t border-slate-200"
+      className="mt-auto shrink-0 px-8 py-2.5 flex items-center justify-between gap-4 text-[10px] text-slate-950"
       style={{
         background: theme.footerGradient,
         fontFamily: PDF_FONT_FAMILY,
       }}
     >
-      <div className="font-semibold max-w-[330px] leading-snug break-words">
+      <div className="font-semibold max-w-[290px] leading-snug break-words">
         {tpl.pesanPenutupHalaman2 ||
           'Semoga ilmu, akhlak, dan amal ibadah yang terjaga selama magang membawa keberkahan.'}
       </div>
@@ -914,27 +932,32 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
 
   const SignatureBlock = () => (
-    <div className="mt-3 pt-2.5 border border-slate-300 bg-white rounded-lg px-4 py-2.5">
-      <div className="text-right text-[10.5px] text-slate-700 mb-1.5">
-        {tpl.kotaTanggal || 'Sukoharjo'},{' '}
-        {new Date().toLocaleDateString('id-ID', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        })}
+    <div className="mt-3 border border-[#0f766e]/50 bg-white rounded-lg overflow-hidden">
+      <div className="bg-[#f0fdf4] border-b border-emerald-200/80 px-4 py-1.5 flex items-center justify-between text-[10px]">
+        <span className="font-bold text-[#064e3b] uppercase tracking-wide">
+          Lembar Pengesahan Laporan PKL &amp; Mutabaah Ibadah
+        </span>
+        <span className="font-semibold text-slate-700">
+          {tpl.kotaTanggal || 'Sukoharjo'},{' '}
+          {new Date().toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          })}
+        </span>
       </div>
-      <div className="grid grid-cols-3 gap-4 text-center text-[10.5px] text-[#1e293b]">
-        <div className="flex flex-col items-center justify-between min-h-[90px]">
+      <div className="px-4 py-2.5 grid grid-cols-3 gap-4 text-center text-[10.5px] text-[#1e293b]">
+        <div className="flex flex-col items-center justify-between min-h-[86px]">
           <div className="text-slate-600">Santri Peserta Magang,</div>
-          <div className="pt-8">
+          <div className="pt-7">
             <div className="font-bold text-slate-900 underline">{student.nama}</div>
             <div className="text-[9.5px] text-slate-500">ID: {student.nisnMda}</div>
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-between min-h-[90px]">
+        <div className="flex flex-col items-center justify-between min-h-[86px]">
           <div className="text-slate-600">Pembimbing Magang / Wali Kelas,</div>
-          <div className="pt-8">
+          <div className="pt-7">
             <div className="font-bold text-slate-900 underline">
               {profile?.pembimbingNama || student.waliKelasNama || 'Pembimbing Magang'}
             </div>
@@ -942,7 +965,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-between min-h-[90px]">
+        <div className="flex flex-col items-center justify-between min-h-[86px]">
           <div>
             <div className="text-slate-600">Mengetahui,</div>
             <div className="font-semibold text-slate-800">Kepala Unit MDA</div>
@@ -986,12 +1009,18 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
         ? relevantDivInfo.divisions.map((d) => d.nama).join(', ')
         : '-';
 
+  const matrixRowPadClass = fullMatrixOnPage1
+    ? trackerItems.length >= 10
+      ? 'py-1'
+      : 'py-1.5'
+    : 'py-2';
+
   const FullMonthMatrixSection = () => (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div
-          className="inline-block text-slate-950 font-bold text-[11.5px] px-3.5 py-1 rounded-full tracking-wide"
-          style={{ backgroundColor: theme.sectionSky }}
+          className="inline-block text-slate-950 font-bold text-[11px] px-4 py-1 rounded-full tracking-wide"
+          style={{ backgroundColor: SECTION_PILL_BLUE }}
         >
           MATRIKS MUTABAAH IBADAH (1 BULAN PENUH)
         </div>
@@ -1003,7 +1032,11 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
       </div>
 
       <div className="border border-slate-400">
-        <MatrixBlockTable matrix={matrixFirstHalf} summaryHeaderLabel="Total 1–15" />
+        <MatrixBlockTable
+          matrix={matrixFirstHalf}
+          summaryHeaderLabel="Total 1–15"
+          rowPadClass={matrixRowPadClass}
+        />
       </div>
 
       <div className="border border-slate-400">
@@ -1011,6 +1044,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
           matrix={matrixSecondHalf}
           summaryHeaderLabel="Total 1 Bulan (%)"
           fullMonthRowsByItemId={fullMonthRowsByItemId}
+          rowPadClass={matrixRowPadClass}
         />
       </div>
     </div>
@@ -1136,35 +1170,26 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                   fontFamily: PDF_FONT_FAMILY,
                 }}
               >
-                {/* Page Main Body */}
-                <div className="px-7 pt-5 pb-2 flex-1 flex flex-col justify-between min-w-0">
-                  <div className="space-y-2.5 min-w-0">
-                    {/* MDA Rapor-Style Header */}
-                    <div
-                      className="flex items-center justify-between gap-4 pb-2 border-b-2"
-                      style={{ borderColor: theme.darkPill }}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
-                        <div className="min-w-0">
-                          <div className="text-[10.5px] font-bold uppercase tracking-wide text-sky-700 truncate">
-                            {tpl.namaLembaga} · {tpl.namaPesantren}
-                          </div>
-                          <div className="text-[14px] font-bold text-slate-950 mt-0.5 uppercase leading-tight">
-                            LAPORAN PERTANGGUNGJAWABAN (LPJ) MAGANG &amp; MUTABAAH IBADAH
-                          </div>
-                          <div className="text-[10px] text-slate-500 truncate">
-                            Alamat: {tpl.alamat}
-                          </div>
+                {/* Page Main Body (safe pb-3 buffer above official gradient footer) */}
+                <div className="px-8 pt-7 pb-3 flex-1 flex flex-col justify-between min-w-0">
+                  <div className="space-y-3.5 min-w-0">
+                    {/* Sub-header persis gaya Rapor Santri Hal. 2–4 dengan ruang kop lega */}
+                    <div className="flex items-center justify-between gap-4 pb-3.5 border-b-[1.5px] border-slate-300">
+                      <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
+                      <div className="text-right leading-snug min-w-0">
+                        <div className="font-bold text-[14.5px] text-slate-900 uppercase leading-tight">
+                          LAPORAN PERTANGGUNGJAWABAN (LPJ) MAGANG &amp; MUTABAAH IBADAH
                         </div>
-                      </div>
-                      <div className="text-right text-[10.5px] text-slate-700 shrink-0 tabular-nums leading-snug">
-                        <div className="font-bold text-slate-950">{student.nama}</div>
-                        <div>
-                          {student.nisnMda} · {student.kelas}
+                        <div className="text-[11px] font-bold text-[#0099e5] mt-0.5">
+                          {tpl.namaLembaga} · {tpl.namaPesantren}
                         </div>
-                        <div className="font-bold text-emerald-800">
-                          Hal. {pageNum} dari {totalPages}
+                        <div className="text-[10.5px] text-slate-700 tabular-nums mt-0.5">
+                          Nama Santri:{' '}
+                          <span className="font-bold text-slate-950">{student.nama}</span> ·{' '}
+                          {student.nisnMda} ({student.kelas}) ·{' '}
+                          <span className="font-bold text-[#064e3b]">
+                            Hal. {pageNum} dari {totalPages}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1172,98 +1197,110 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                     {/* ================= PAGE 1: IDENTITAS RINGKAS, 4 MINI KPI & MATRIKS 1 BULAN ================= */}
                     {page.type === 'summary' && (
                       <div className="space-y-2.5 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
+                        {/* Kotak Identitas Eye-Catching Khas MDA */}
+                        <div className="bg-white border border-[#0f766e]/65 rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(6,78,59,0.06)] min-w-0">
                           <div
-                            className="inline-block text-slate-950 font-bold text-[11.5px] px-3.5 py-1 rounded-full tracking-wide"
-                            style={{ backgroundColor: theme.sectionSky }}
-                          >
-                            IDENTITAS, PENEMPATAN &amp; JADWAL KERJA HARIAN
+                            className="h-[4px] w-full"
+                            style={{
+                              background:
+                                'linear-gradient(90deg, #059669 0%, #0d9488 55%, #0891b2 100%)',
+                            }}
+                          />
+                          <div className="bg-[#f0fdf4] border-b border-emerald-200/80 px-3.5 py-1.5 flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#064e3b]">
+                              Identitas, Penempatan &amp; Jadwal Kerja Harian
+                            </span>
+                            <span className="text-[10.5px] font-bold text-[#0f766e] tabular-nums shrink-0">
+                              {stats.totalDays} / {relevantDivInfo.targetDaysTotal} Hari PKL Tercatat
+                            </span>
                           </div>
-                          <div className="text-[11px] font-bold text-slate-700 tabular-nums shrink-0">
-                            {stats.totalDays} / {relevantDivInfo.targetDaysTotal} Hari PKL Tercatat
-                          </div>
-                        </div>
 
-                        {/* Kotak Identitas Ringkas (tanpa kolom Kompetensi ganda) */}
-                        <div className="bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-[11px] space-y-1.5 min-w-0">
-                          <div className="grid grid-cols-2 gap-4 min-w-0">
-                            <table className="w-full table-fixed">
-                              <tbody>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 w-[96px] align-top">
-                                    Nama Santri
-                                  </td>
-                                  <td className="py-0.5 font-bold text-slate-950 align-top break-words leading-snug">
-                                    : {student.nama}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 align-top">ID / Kelas</td>
-                                  <td className="py-0.5 font-bold tabular-nums align-top break-words leading-snug">
-                                    : {student.nisnMda} · {student.kelas}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 align-top">Divisi PKL</td>
-                                  <td className="py-0.5 font-bold text-slate-900 align-top break-words leading-snug">
-                                    : {placedDivisionsSummaryText}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 align-top">Pembimbing</td>
-                                  <td className="py-0.5 font-semibold align-top break-words leading-snug">
-                                    :{' '}
-                                    {studentPlacement.teamName
-                                      ? `${studentPlacement.teamName} · `
-                                      : ''}
-                                    {profile?.pembimbingNama || student.waliKelasNama || '-'}
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
+                          <div className="px-4 py-2.5 text-[11px] bg-white min-w-0">
+                            <div className="grid grid-cols-2 gap-4 min-w-0">
+                              <table className="w-full table-fixed">
+                                <tbody>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold w-[96px] align-top">
+                                      Nama Santri
+                                    </td>
+                                    <td className="py-[3px] font-bold text-slate-950 align-top break-words leading-snug">
+                                      : {student.nama}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold align-top">
+                                      ID / Kelas
+                                    </td>
+                                    <td className="py-[3px] font-bold text-slate-900 tabular-nums align-top break-words leading-snug">
+                                      : {student.nisnMda} · {student.kelas}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold align-top">
+                                      Divisi PKL
+                                    </td>
+                                    <td className="py-[3px] font-bold text-slate-950 align-top break-words leading-snug">
+                                      : {placedDivisionsSummaryText}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold align-top">
+                                      Pembimbing
+                                    </td>
+                                    <td className="py-[3px] font-semibold text-slate-900 align-top break-words leading-snug">
+                                      :{' '}
+                                      {studentPlacement.teamName
+                                        ? `${studentPlacement.teamName} · `
+                                        : ''}
+                                      {profile?.pembimbingNama || student.waliKelasNama || '-'}
+                                    </td>
+                                  </tr>
+                                </tbody>
+                              </table>
 
-                            <table className="w-full table-fixed">
-                              <tbody>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 w-[104px] align-top">
-                                    Tempat Magang
-                                  </td>
-                                  <td className="py-0.5 font-bold text-slate-950 align-top break-words leading-snug">
-                                    : {profile?.tempatMagang || '-'}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 align-top">
-                                    Periode Magang
-                                  </td>
-                                  <td className="py-0.5 align-top break-words leading-snug">
-                                    : {formattedMagangPeriod || '-'}
-                                  </td>
-                                </tr>
-                                <tr>
-                                  <td className="py-0.5 text-slate-500 align-top">
-                                    Income Magang
-                                  </td>
-                                  <td className="py-0.5 font-bold text-emerald-800 tabular-nums align-top break-words leading-snug">
-                                    : {formatRupiah(profile?.incomeMagangRp || 0)}
-                                  </td>
-                                </tr>
-                              </tbody>
-                            </table>
+                              <table className="w-full table-fixed">
+                                <tbody>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold w-[104px] align-top">
+                                      Tempat Magang
+                                    </td>
+                                    <td className="py-[3px] font-bold text-slate-950 align-top break-words leading-snug">
+                                      : {profile?.tempatMagang || '-'}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold align-top">
+                                      Periode Magang
+                                    </td>
+                                    <td className="py-[3px] font-medium text-slate-900 align-top break-words leading-snug">
+                                      : {formattedMagangPeriod || '-'}
+                                    </td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-[3px] text-[#065f46] font-semibold align-top">
+                                      Income Magang
+                                    </td>
+                                    <td className="py-[3px] font-bold text-[#047857] tabular-nums align-top break-words leading-snug">
+                                      : {formatRupiah(profile?.incomeMagangRp || 0)}
+                                    </td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
 
                           {programConfig.dailySchedule.length > 0 && (
-                            <div className="pt-1.5 border-t border-slate-200 text-[10px] leading-snug text-slate-700 break-words">
-                              <span className="font-bold text-slate-900">
+                            <div className="bg-[#f0fdf4] px-3.5 py-1.5 border-t border-emerald-200/80 text-[10px] leading-snug text-slate-900 break-words">
+                              <span className="font-bold text-[#064e3b]">
                                 Jadwal Kerja Harian:{' '}
                               </span>
                               {programConfig.dailySchedule.map((slot, sIdx) => (
                                 <span key={slot.id}>
                                   {sIdx > 0 ? ' · ' : ''}
-                                  <strong className="text-slate-900 tabular-nums">
+                                  <strong className="text-[#0f766e] tabular-nums">
                                     {slot.waktu}
                                   </strong>{' '}
-                                  {slot.kegiatan}
+                                  <span className="text-slate-900">{slot.kegiatan}</span>
                                 </span>
                               ))}
                             </div>
@@ -1347,7 +1384,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                     {/* ================= PAGE 2 (KHUSUS JIKA ITEM IBADAH > 10): MATRIKS 1 BULAN PENUH ================= */}
                     {page.type === 'matrix_full' && <FullMonthMatrixSection />}
 
-                    {/* ================= 1 DIVISI = 1 HALAMAN A4 (URUTAN PASTI 1..5) ================= */}
+                    {/* ================= 1 DIVISI = 1 HALAMAN A4 (RAPAT & NATURAL TANPA PEREGANGAN PAKSA) ================= */}
                     {page.type === 'lpj_division' && page.division && (() => {
                       const div = page.division;
                       const compItem = competenceSummary.divisions.find(
@@ -1372,21 +1409,125 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           ? `Target Khusus: ${studentPlacement.customTarget}`
                           : '');
 
+                      const jadwalLines = Math.max(
+                        1,
+                        div.jadwalMateri.reduce((sum, jm) => {
+                          const pLines = Math.max(1, countWrappedLines(jm.periode || '-', 32));
+                          const mLines = Math.max(1, countWrappedLines(jm.materi || '-', 64));
+                          return sum + Math.max(pLines, mLines);
+                        }, 0)
+                      );
+                      const subbabLines = Math.max(
+                        1,
+                        div.subbabs.reduce((sum, sb) => {
+                          const nLines = Math.max(1, countWrappedLines(sb.nama || '-', 26));
+                          const tLines = Math.max(1, countWrappedLines(sb.tugasUtama || '-', 68));
+                          return sum + Math.max(nLines, tLines);
+                        }, 0)
+                      );
+                      const targetLines = Math.max(
+                        1,
+                        div.targetHasil.reduce((sum, tgt, tIdx) => {
+                          const real =
+                            studentPlacement.targetRealizations?.[getInternTargetKey(div.id, tIdx)];
+                          const tLines = Math.max(1, countWrappedLines(tgt || '-', 54));
+                          const realTextLines = countWrappedLines(real?.realisasi || '', 44);
+                          const catatanTextLines = (real?.catatanPembimbing || '').trim()
+                            ? countWrappedLines(`Catatan: ${real?.catatanPembimbing}`, 44)
+                            : 0;
+                          const rTotalLines = Math.max(1, realTextLines + catatanTextLines);
+                          return sum + Math.max(tLines, rTotalLines);
+                        }, 0)
+                      );
+                      const noteLines = Math.max(
+                        1,
+                        countWrappedLines(advisorDivisionNote || '-', 90)
+                      );
+
                       const totalDivisionRows =
-                        div.jadwalMateri.length + div.subbabs.length + div.targetHasil.length;
-                      const ultraCompact = totalDivisionRows > 23;
-                      const tableTextCls = ultraCompact ? 'text-[9.5px]' : 'text-[10.5px]';
-                      const cellPadCls = ultraCompact ? 'px-2 py-0.5' : 'px-2 py-1';
-                      const headPadCls = ultraCompact ? 'px-2 py-1' : 'px-2 py-1';
+                        Math.max(1, div.jadwalMateri.length) +
+                        Math.max(1, div.subbabs.length) +
+                        Math.max(1, div.targetHasil.length);
+                      const totalTableLines = jadwalLines + subbabLines + targetLines;
+
+                      const densityTiers = [
+                        {
+                          containerSpacingCls: 'space-y-3.5 min-w-0',
+                          tableTextCls: 'text-[10.5px] leading-[1.4]',
+                          cellPadCls: 'px-2.5 py-2',
+                          headPadCls: 'px-2.5 py-2',
+                          noteBoxPadCls: 'px-3.5 py-2.5',
+                          rowPadPx: 16,
+                          linePx: 14.7,
+                          gapPx: 14,
+                          notePadPx: 20,
+                        },
+                        {
+                          containerSpacingCls: 'space-y-3 min-w-0',
+                          tableTextCls: 'text-[10.5px] leading-[1.36]',
+                          cellPadCls: 'px-2.5 py-[6.5px]',
+                          headPadCls: 'px-2.5 py-1.5',
+                          noteBoxPadCls: 'px-3.5 py-2',
+                          rowPadPx: 13,
+                          linePx: 14.3,
+                          gapPx: 12,
+                          notePadPx: 16,
+                        },
+                        {
+                          containerSpacingCls: 'space-y-2.5 min-w-0',
+                          tableTextCls: 'text-[10px] leading-[1.34]',
+                          cellPadCls: 'px-2.5 py-[5.5px]',
+                          headPadCls: 'px-2.5 py-1.5',
+                          noteBoxPadCls: 'px-3 py-1.5',
+                          rowPadPx: 11,
+                          linePx: 13.4,
+                          gapPx: 10,
+                          notePadPx: 12,
+                        },
+                        {
+                          containerSpacingCls: 'space-y-2 min-w-0',
+                          tableTextCls: 'text-[9.5px] leading-[1.28]',
+                          cellPadCls: 'px-2 py-1',
+                          headPadCls: 'px-2 py-1',
+                          noteBoxPadCls: 'px-3 py-1.5',
+                          rowPadPx: 8,
+                          linePx: 12.2,
+                          gapPx: 8,
+                          notePadPx: 12,
+                        },
+                      ];
+
+                      const maxDivisionContentPx = 925;
+                      const chosenTier =
+                        densityTiers.find((tier) => {
+                          const estPx =
+                            82 +
+                            54 +
+                            81 +
+                            tier.gapPx * 4 +
+                            tier.notePadPx +
+                            noteLines * tier.linePx +
+                            totalDivisionRows * tier.rowPadPx +
+                            totalTableLines * tier.linePx;
+                          return estPx <= maxDivisionContentPx;
+                        }) || densityTiers[densityTiers.length - 1];
+
+                      const {
+                        containerSpacingCls,
+                        tableTextCls,
+                        cellPadCls,
+                        headPadCls,
+                        noteBoxPadCls,
+                      } = chosenTier;
 
                       return (
-                        <div className="space-y-2 min-w-0">
-                          {/* 1) Header Divisi + 3 Donut Chart Mini (tinggi hemat ~22-25mm) */}
+                        <div className={containerSpacingCls}>
+                          {/* 1) Header Divisi (Pil Biru #0099e5 Rapor) + 3 Donut Chart Mini Compact */}
                           <div className="flex items-center justify-between gap-3 border border-slate-300 rounded-lg px-3.5 py-2 bg-white">
-                            <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="min-w-0 flex-1 space-y-1">
                               <div
-                                className="inline-block text-slate-950 font-bold text-[11px] px-3 py-0.5 rounded-full tracking-wide mb-0.5"
-                                style={{ backgroundColor: theme.sectionSky }}
+                                className="inline-block text-slate-950 font-bold text-[10.5px] px-3.5 py-0.5 rounded-full tracking-wide"
+                                style={{ backgroundColor: SECTION_PILL_BLUE }}
                               >
                                 LAPORAN DIVISI {(page.divisionIndex ?? 0) + 1} /{' '}
                                 {relevantDivInfo.divisions.length}
@@ -1394,7 +1535,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                               <div className="text-[13.5px] font-bold text-slate-950 leading-tight break-words">
                                 {div.nama}
                               </div>
-                              <div className="text-[10.5px] text-slate-600 tabular-nums leading-snug">
+                              <div className="text-[10px] text-slate-600 tabular-nums leading-snug">
                                 Durasi: {div.durasiHari} Hari
                                 {div.periodeLabel ? ` · ${div.periodeLabel}` : ''} ·{' '}
                                 {divLogsCount} hari jurnal tercatat
@@ -1428,7 +1569,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
 
                           {/* 2) Tahap Pembelajaran & Progres Materi */}
                           <div className="space-y-1 min-w-0">
-                            <div className="text-[11px] font-bold text-slate-900">
+                            <div className="text-[10.5px] font-bold text-slate-900">
                               Tahap Pembelajaran &amp; Progres Materi
                             </div>
                             <table
@@ -1442,7 +1583,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                     No
                                   </th>
                                   <th
-                                    className={`border border-slate-400 ${headPadCls} w-[22%]`}
+                                    className={`border border-slate-400 ${headPadCls} w-[28%]`}
                                   >
                                     Periode / Tahap
                                   </th>
@@ -1450,7 +1591,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                     Materi Pembelajaran
                                   </th>
                                   <th
-                                    className={`border border-slate-400 ${headPadCls} text-center w-[88px]`}
+                                    className={`border border-slate-400 ${headPadCls} text-center w-[92px]`}
                                   >
                                     Status Progres
                                   </th>
@@ -1463,7 +1604,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                       colSpan={4}
                                       className={`border border-slate-300 ${cellPadCls} text-center text-slate-500`}
                                     >
-                                      Belum ada jadwal pembelajaran pada divisi ini.
+                                      Belum ada tahap pembelajaran pada divisi ini.
                                     </td>
                                   </tr>
                                 ) : (
@@ -1473,19 +1614,22 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                     );
                                     const st = stage?.status || 'terjadwal';
                                     return (
-                                      <tr key={`lpj-jdl-${jm.id}`} className="bg-white">
+                                      <tr
+                                        key={`lpj-jdl-${jm.id}`}
+                                        className={jIdx % 2 === 1 ? 'bg-[#f4faf7]' : 'bg-white'}
+                                      >
                                         <td
                                           className={`border border-slate-300 ${cellPadCls} text-center font-bold text-slate-600 tabular-nums align-top`}
                                         >
                                           {jIdx + 1}
                                         </td>
                                         <td
-                                          className={`border border-slate-300 ${cellPadCls} font-bold text-[#1e293b] leading-snug align-top break-words`}
+                                          className={`border border-slate-300 ${cellPadCls} font-bold text-[#1e293b] align-top break-words`}
                                         >
                                           {jm.periode || '-'}
                                         </td>
                                         <td
-                                          className={`border border-slate-300 ${cellPadCls} text-[#1e293b] leading-snug align-top break-words`}
+                                          className={`border border-slate-300 ${cellPadCls} text-[#1e293b] align-top break-words`}
                                         >
                                           {jm.materi || '-'}
                                         </td>
@@ -1509,18 +1653,24 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           </div>
 
                           {/* 3) Catatan / Kesimpulan Pembimbing atau Pengawas */}
-                          <div className="border border-slate-300 rounded-md px-3 py-1.5 bg-slate-50/60 text-[10.5px] leading-snug break-words">
-                            <span className="font-bold text-slate-900">
+                          <div
+                            className={`border border-slate-300 rounded-md ${noteBoxPadCls} bg-[#f4faf7] text-[10px] leading-relaxed break-words`}
+                          >
+                            <span className="font-bold text-slate-950">
                               Catatan / Kesimpulan Pembimbing atau Pengawas:{' '}
                             </span>
-                            <span className={advisorDivisionNote ? 'text-[#1e293b]' : 'text-slate-500'}>
+                            <span
+                              className={`whitespace-pre-line ${
+                                advisorDivisionNote ? 'text-[#1e293b]' : 'text-slate-500'
+                              }`}
+                            >
                               {advisorDivisionNote || '-'}
                             </span>
                           </div>
 
                           {/* 4) A. Rincian Subbab Pekerjaan */}
                           <div className="space-y-1 min-w-0">
-                            <div className="text-[11px] font-bold text-slate-900">
+                            <div className="text-[10.5px] font-bold text-slate-900">
                               A. Rincian Subbab Pekerjaan
                             </div>
                             <table
@@ -1534,7 +1684,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                     No
                                   </th>
                                   <th
-                                    className={`border border-slate-400 ${headPadCls} w-[28%]`}
+                                    className={`border border-slate-400 ${headPadCls} w-[24%]`}
                                   >
                                     Subbab
                                   </th>
@@ -1562,19 +1712,22 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                   div.subbabs.map((sb, sIdx) => {
                                     const freq = competenceSummary.subbabUsageCount[sb.id] || 0;
                                     return (
-                                      <tr key={`lpj-sb-${sb.id}`} className="bg-white">
+                                      <tr
+                                        key={`lpj-sb-${sb.id}`}
+                                        className={sIdx % 2 === 1 ? 'bg-[#f4faf7]' : 'bg-white'}
+                                      >
                                         <td
                                           className={`border border-slate-300 ${cellPadCls} text-center font-bold text-slate-600 tabular-nums align-top`}
                                         >
                                           {sIdx + 1}
                                         </td>
                                         <td
-                                          className={`border border-slate-300 ${cellPadCls} font-bold text-[#1e293b] leading-snug align-top break-words`}
+                                          className={`border border-slate-300 ${cellPadCls} font-bold text-[#1e293b] align-top break-words`}
                                         >
                                           {sb.nama}
                                         </td>
                                         <td
-                                          className={`border border-slate-300 ${cellPadCls} text-[#1e293b] leading-snug align-top break-words`}
+                                          className={`border border-slate-300 ${cellPadCls} text-[#1e293b] align-top break-words`}
                                         >
                                           {sb.tugasUtama || '-'}
                                         </td>
@@ -1601,7 +1754,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
 
                           {/* 5) B. Target Hasil PKL */}
                           <div className="space-y-1 min-w-0">
-                            <div className="text-[11px] font-bold text-slate-900">
+                            <div className="text-[10.5px] font-bold text-slate-900">
                               B. Target Hasil PKL
                             </div>
                             <table
@@ -1615,7 +1768,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                     No
                                   </th>
                                   <th
-                                    className={`border border-slate-400 ${headPadCls} w-[39%]`}
+                                    className={`border border-slate-400 ${headPadCls} w-[47%]`}
                                   >
                                     Target Hasil PKL
                                   </th>
@@ -1647,14 +1800,17 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                       ];
                                     const status = real?.status || 'belum';
                                     return (
-                                      <tr key={`lpj-tgt-${div.id}-${tIdx}`} className="bg-white">
+                                      <tr
+                                        key={`lpj-tgt-${div.id}-${tIdx}`}
+                                        className={tIdx % 2 === 1 ? 'bg-[#f4faf7]' : 'bg-white'}
+                                      >
                                         <td
                                           className={`border border-slate-300 ${cellPadCls} text-center font-bold text-slate-600 tabular-nums align-top`}
                                         >
                                           {tIdx + 1}
                                         </td>
                                         <td
-                                          className={`border border-slate-300 ${cellPadCls} font-normal text-[#1e293b] leading-snug align-top break-words`}
+                                          className={`border border-slate-300 ${cellPadCls} font-normal text-[#1e293b] align-top break-words`}
                                         >
                                           {target}
                                         </td>
@@ -1670,15 +1826,15 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                           )}
                                         </td>
                                         <td
-                                          className={`border border-slate-300 ${cellPadCls} text-[#1e293b] leading-snug align-top break-words`}
+                                          className={`border border-slate-300 ${cellPadCls} text-[#1e293b] align-top break-words`}
                                         >
                                           {real?.realisasi && (
-                                            <div className="font-semibold text-slate-900 break-words">
+                                            <div className="font-semibold text-slate-900 break-words whitespace-pre-line">
                                               {real.realisasi}
                                             </div>
                                           )}
                                           {real?.catatanPembimbing && (
-                                            <div className="text-slate-700 break-words">
+                                            <div className="text-slate-700 break-words whitespace-pre-line mt-0.5">
                                               Catatan: {real.catatanPembimbing}
                                             </div>
                                           )}
@@ -1700,181 +1856,215 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                     {/* ================= HALAMAN AKHIR: CATATAN JURNAL HARIAN SANTRI ================= */}
                     {page.type === 'journal' && (
                       <div className="space-y-2.5 min-w-0">
-                        {(page.logs.length > 0 || !page.showSignature) && (
-                          <div className="space-y-2 min-w-0">
-                            <div className="flex items-center justify-between gap-2">
-                              <div
-                                className="inline-block text-slate-950 font-bold text-[11.5px] px-3.5 py-1 rounded-full tracking-wide"
-                                style={{ backgroundColor: theme.sectionSky }}
-                              >
-                                CATATAN JURNAL HARIAN SANTRI
+                        <div className="flex items-center justify-between gap-2">
+                          <div
+                            className="inline-block text-slate-950 font-bold text-[11px] px-4 py-1 rounded-full tracking-wide"
+                            style={{ backgroundColor: SECTION_PILL_BLUE }}
+                          >
+                            CATATAN JURNAL HARIAN SANTRI
+                          </div>
+                          <div className="text-[10px] font-semibold text-slate-600 tabular-nums shrink-0">
+                            {page.logs.length > 0
+                              ? `${page.logs.length} entri pada halaman ini · Total ${studentLogs.length} hari`
+                              : studentLogs.length > 0
+                                ? `Rekap & Pengesahan (${studentLogs.length} hari tercatat)`
+                                : '0 hari jurnal tercatat'}
+                          </div>
+                        </div>
+
+                        {page.logs.length === 0 ? (
+                          studentLogs.length === 0 ? (
+                            <div className="border border-slate-300 rounded-lg overflow-hidden bg-white">
+                              <div className="bg-[#f4faf7] border-b border-slate-200 px-4 py-2 text-[10.5px] font-bold text-slate-900">
+                                Status Pengisian Jurnal Harian Aktivitas PKL
                               </div>
-                              <div className="text-[10.5px] font-semibold text-slate-600 tabular-nums shrink-0">
-                                {page.logs.length} entri pada halaman ini
+                              <div className="px-4 py-5 text-center space-y-1.5">
+                                <div className="text-[11px] font-bold text-slate-800">
+                                  Belum ada catatan jurnal harian kegiatan PKL yang diinput.
+                                </div>
+                                <div className="text-[10px] text-slate-600 max-w-[480px] mx-auto leading-relaxed">
+                                  Jurnal aktivitas harian, dokumentasi foto/video, serta tilawah harian akan otomatis tersusun dalam tabel pada bagian ini setelah santri atau pembimbing mengisi log harian PKL.
+                                </div>
                               </div>
                             </div>
+                          ) : (
+                            <div className="border border-slate-300 rounded-lg bg-[#f4faf7] px-4 py-3 text-[10.5px] text-slate-800 leading-relaxed">
+                              Seluruh{' '}
+                              <strong className="text-slate-950">
+                                {studentLogs.length} entri jurnal harian kegiatan PKL
+                              </strong>{' '}
+                              telah ditampilkan pada halaman sebelumnya. Lembar ini merupakan halaman pengesahan resmi Laporan Pertanggungjawaban (LPJ) Magang &amp; Mutabaah Ibadah.
+                            </div>
+                          )
+                        ) : (
+                          <table className="w-full table-fixed border-collapse text-[10px] bg-white">
+                            <thead>
+                              <tr className="bg-[#5E746C] text-white text-left">
+                                <th className="border border-slate-400 px-2.5 py-2 w-[14%]">
+                                  Tanggal
+                                </th>
+                                <th className="border border-slate-400 px-2.5 py-2 w-[20%]">
+                                  Divisi &amp; Subbab
+                                </th>
+                                <th className="border border-slate-400 px-2.5 py-2 w-[35%]">
+                                  Kegiatan &amp; Catatan Penting
+                                </th>
+                                <th className="border border-slate-400 px-2 py-2 text-center w-[11%]">
+                                  Tilawah
+                                </th>
+                                <th className="border border-slate-400 px-2.5 py-2 w-[20%]">
+                                  Dokumentasi Foto / Link Video
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {page.logs.map((log, lIdx) => {
+                                const sholatYes = sholatItems.filter(
+                                  (it) => log.trackerResults?.[it.id] === 'yes'
+                                ).length;
+                                const otherYes = nonSholatItems.filter(
+                                  (it) => log.trackerResults?.[it.id] === 'yes'
+                                ).length;
+                                const logTilawahHalaman = resolveLogTilawahHalaman(log);
+                                const logFotos = Array.isArray(log.fotoUrls)
+                                  ? log.fotoUrls.filter(Boolean).slice(0, 2)
+                                  : [];
+                                const logVideoUrl = normalizeExternalMediaUrl(log.videoUrl);
 
-                            {page.logs.length === 0 ? (
-                              <div className="bg-white border border-dashed border-slate-300 rounded-lg p-6 text-center text-[11px] text-slate-500">
-                                Belum ada catatan jurnal aktivitas harian magang yang tersimpan untuk
-                                santri ini.
-                              </div>
-                            ) : (
-                              <table className="w-full table-fixed border-collapse text-[10.5px] bg-white">
-                                <thead>
-                                  <tr className="bg-[#5E746C] text-white text-left">
-                                    <th className="border border-slate-400 px-2 py-1.5 w-[15%]">
-                                      Tanggal
-                                    </th>
-                                    <th className="border border-slate-400 px-2 py-1.5 w-[22%]">
-                                      Divisi &amp; Subbab
-                                    </th>
-                                    <th className="border border-slate-400 px-2.5 py-1.5 w-[41%]">
-                                      Ringkasan Kegiatan &amp; Tilawah
-                                    </th>
-                                    <th className="border border-slate-400 px-2 py-1.5 w-[22%]">
-                                      Dokumentasi Foto / Link Video
-                                    </th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {page.logs.map((log) => {
-                                    const sholatYes = sholatItems.filter(
-                                      (it) => log.trackerResults?.[it.id] === 'yes'
-                                    ).length;
-                                    const otherYes = nonSholatItems.filter(
-                                      (it) => log.trackerResults?.[it.id] === 'yes'
-                                    ).length;
-                                    const logTilawahHalaman = resolveLogTilawahHalaman(log);
-                                    const logFotos = Array.isArray(log.fotoUrls)
-                                      ? log.fotoUrls.filter(Boolean).slice(0, 2)
-                                      : [];
-                                    const logVideoUrl = normalizeExternalMediaUrl(log.videoUrl);
+                                return (
+                                  <tr
+                                    key={log.id}
+                                    className={lIdx % 2 === 1 ? 'bg-[#f4faf7]' : 'bg-white'}
+                                  >
+                                    <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1 break-words">
+                                      <div className="font-bold text-slate-950 leading-tight">
+                                        {formatTanggalShort(log.tanggal)}
+                                      </div>
+                                      <div className="text-[9px] text-slate-500 leading-tight">
+                                        {formatTanggalIndonesia(log.tanggal).split(',')[0]}
+                                      </div>
+                                      <div className="text-[9px] tabular-nums text-slate-700 pt-0.5 leading-tight">
+                                        <div>
+                                          Sholat:{' '}
+                                          <strong className="text-emerald-700">
+                                            {sholatYes}/{sholatItems.length}
+                                          </strong>
+                                        </div>
+                                        <div>
+                                          Amal:{' '}
+                                          <strong className="text-emerald-700">
+                                            {otherYes}/{nonSholatItems.length}
+                                          </strong>
+                                        </div>
+                                      </div>
+                                    </td>
 
-                                    return (
-                                      <tr key={log.id} className="bg-white">
-                                        <td className="border border-slate-300 px-2 py-1.5 align-top space-y-1 break-words">
-                                          <div className="font-bold text-slate-950 leading-tight">
-                                            {formatTanggalShort(log.tanggal)}
+                                    <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1 break-words">
+                                      <div className="font-bold text-slate-900 leading-snug">
+                                        {log.divisionName || '-'}
+                                      </div>
+                                      {Array.isArray(log.completedSubbabIds) &&
+                                        log.completedSubbabIds.length > 0 && (
+                                          <div className="text-[9px] text-slate-700 leading-snug break-words">
+                                            {log.completedSubbabIds
+                                              .map((sid) => `✓ ${subbabNameById.get(sid) || sid}`)
+                                              .join(', ')}
                                           </div>
-                                          <div className="text-[9.5px] text-slate-500 leading-tight">
-                                            {formatTanggalIndonesia(log.tanggal).split(',')[0]}
+                                        )}
+                                    </td>
+
+                                    <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1 break-words">
+                                      {INTERN_HOURLY_BLOCK_DEFS.map((def) => {
+                                        const text = (log.hourlyBlocks?.[def.key] || '').trim();
+                                        if (!text) return null;
+                                        return (
+                                          <div key={def.key} className="leading-snug break-words">
+                                            <span className="font-bold text-[#064e3b] tabular-nums">
+                                              [{def.timeRange}]
+                                            </span>{' '}
+                                            <span className="text-[#1e293b]">{text}</span>
                                           </div>
-                                          <div className="text-[9.5px] tabular-nums text-slate-700 pt-0.5 leading-tight">
-                                            <div>
-                                              Sholat:{' '}
-                                              <strong className="text-emerald-700">
-                                                {sholatYes}/{sholatItems.length}
-                                              </strong>
-                                            </div>
-                                            <div>
-                                              Amal:{' '}
-                                              <strong className="text-emerald-700">
-                                                {otherYes}/{nonSholatItems.length}
-                                              </strong>
-                                            </div>
-                                          </div>
-                                        </td>
+                                        );
+                                      })}
 
-                                        <td className="border border-slate-300 px-2 py-1.5 align-top space-y-1 break-words">
-                                          <div className="font-bold text-slate-900 leading-snug">
-                                            {log.divisionName || '-'}
-                                          </div>
-                                          {Array.isArray(log.completedSubbabIds) &&
-                                            log.completedSubbabIds.length > 0 && (
-                                              <div className="text-[9.5px] text-slate-700 leading-snug break-words">
-                                                {log.completedSubbabIds
-                                                  .map((sid) => `✓ ${subbabNameById.get(sid) || sid}`)
-                                                  .join(', ')}
-                                              </div>
-                                            )}
-                                        </td>
+                                      {(log.kejadianPenting || '').trim() && (
+                                        <div className="text-[9px] text-amber-950 bg-amber-50/70 border border-amber-200 rounded px-1.5 py-0.5 leading-snug break-words">
+                                          <strong>Kejadian Penting:</strong> {log.kejadianPenting}
+                                        </div>
+                                      )}
 
-                                        <td className="border border-slate-300 px-2.5 py-1.5 align-top space-y-1 break-words">
-                                          {logTilawahHalaman > 0 && (
-                                            <div className="font-bold text-emerald-800 text-[10px] tabular-nums">
-                                              Tilawah: {logTilawahHalaman} Halaman
-                                            </div>
-                                          )}
+                                      {(log.catatanPembimbing || '').trim() && (
+                                        <div className="text-[9px] text-emerald-950 bg-[#f0fdf4] border border-emerald-200 rounded px-1.5 py-0.5 leading-snug break-words">
+                                          <strong>Catatan Pembimbing:</strong>{' '}
+                                          {log.catatanPembimbing}
+                                        </div>
+                                      )}
 
-                                          {INTERN_HOURLY_BLOCK_DEFS.map((def) => {
-                                            const text = (log.hourlyBlocks?.[def.key] || '').trim();
-                                            if (!text) return null;
-                                            return (
-                                              <div
-                                                key={def.key}
-                                                className="leading-snug break-words"
-                                              >
-                                                <span className="font-bold text-slate-900 tabular-nums">
-                                                  [{def.timeRange}]
-                                                </span>{' '}
-                                                <span className="text-[#1e293b]">{text}</span>
-                                              </div>
-                                            );
-                                          })}
+                                      {!INTERN_HOURLY_BLOCK_DEFS.some((def) =>
+                                        (log.hourlyBlocks?.[def.key] || '').trim()
+                                      ) &&
+                                        !(log.kejadianPenting || '').trim() &&
+                                        !(log.catatanPembimbing || '').trim() && (
+                                          <span className="text-slate-400">-</span>
+                                        )}
+                                    </td>
 
-                                          {(log.kejadianPenting || '').trim() && (
-                                            <div className="text-[9.5px] text-amber-900 bg-amber-50/70 border border-amber-200 rounded px-1.5 py-0.5 leading-snug break-words">
-                                              <strong>Kejadian:</strong> {log.kejadianPenting}
-                                            </div>
-                                          )}
+                                    <td className="border border-slate-300 px-2 py-2 text-center align-top tabular-nums font-bold">
+                                      {logTilawahHalaman > 0 ? (
+                                        <span className="text-[#047857]">
+                                          {logTilawahHalaman} Hal
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400 font-normal">-</span>
+                                      )}
+                                    </td>
 
-                                          {(log.catatanPembimbing || '').trim() && (
-                                            <div className="text-[9.5px] text-emerald-950 bg-emerald-50/60 border border-emerald-200 rounded px-1.5 py-0.5 leading-snug break-words">
-                                              <strong>Catatan Pembimbing:</strong>{' '}
-                                              {log.catatanPembimbing}
-                                            </div>
-                                          )}
-                                        </td>
-
-                                        <td className="border border-slate-300 px-2 py-1.5 align-top space-y-1.5 break-words">
-                                          {logFotos.length > 0 && (
+                                    <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1.5 break-words">
+                                      {logFotos.length > 0 && (
+                                        <div
+                                          className={`grid gap-1 ${
+                                            logFotos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
+                                          }`}
+                                        >
+                                          {logFotos.map((foto, fIdx) => (
                                             <div
-                                              className={`grid gap-1 ${
-                                                logFotos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
-                                              }`}
+                                              key={`${log.id}-pdf-foto-${fIdx}`}
+                                              className="rounded border border-slate-300 bg-slate-50 overflow-hidden h-[50px] flex items-center justify-center p-0.5"
                                             >
-                                              {logFotos.map((foto, fIdx) => (
-                                                <div
-                                                  key={`${log.id}-pdf-foto-${fIdx}`}
-                                                  className="rounded border border-slate-300 bg-slate-50 overflow-hidden h-[52px] flex items-center justify-center p-0.5"
-                                                >
-                                                  <img
-                                                    src={normalizeDisplayImageUrl(foto)}
-                                                    alt={`Dokumentasi ${fIdx + 1}`}
-                                                    referrerPolicy="no-referrer"
-                                                    className="max-w-full max-h-full object-contain"
-                                                  />
-                                                </div>
-                                              ))}
+                                              <img
+                                                src={normalizeDisplayImageUrl(foto)}
+                                                alt={`Dokumentasi ${fIdx + 1}`}
+                                                referrerPolicy="no-referrer"
+                                                className="max-w-full max-h-full object-contain"
+                                              />
                                             </div>
-                                          )}
+                                          ))}
+                                        </div>
+                                      )}
 
-                                          {logVideoUrl && (
-                                            <a
-                                              href={logVideoUrl}
-                                              data-pdf-link="true"
-                                              data-pdf-link-url={logVideoUrl}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0E2228] text-white text-[9.5px] font-bold underline decoration-[#1DF27A] break-all"
-                                            >
-                                              <PlayCircle className="w-3 h-3 text-[#1DF27A] shrink-0" />
-                                              <span>Video ↗</span>
-                                            </a>
-                                          )}
+                                      {logVideoUrl && (
+                                        <a
+                                          href={logVideoUrl}
+                                          data-pdf-link="true"
+                                          data-pdf-link-url={logVideoUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0E2228] text-white text-[9px] font-bold underline decoration-[#1DF27A] break-all"
+                                        >
+                                          <PlayCircle className="w-3 h-3 text-[#1DF27A] shrink-0" />
+                                          <span>Video ↗</span>
+                                        </a>
+                                      )}
 
-                                          {logFotos.length === 0 && !logVideoUrl && (
-                                            <span className="text-slate-400">-</span>
-                                          )}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            )}
-                          </div>
+                                      {logFotos.length === 0 && !logVideoUrl && (
+                                        <span className="text-slate-400">-</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
                         )}
                       </div>
                     )}
