@@ -553,6 +553,16 @@ export function cloneStudentPlacements(
         };
       }
     }
+    const divisionNotes: Record<string, string> = {};
+    if (val.divisionNotes && typeof val.divisionNotes === 'object') {
+      for (const [dKey, dNote] of Object.entries(val.divisionNotes)) {
+        const cleanDivKey = String(dKey || '').trim();
+        const cleanNote = dNote ? String(dNote) : '';
+        if (cleanDivKey && cleanNote) {
+          divisionNotes[cleanDivKey] = cleanNote;
+        }
+      }
+    }
     result[sid] = {
       studentId: sid,
       divisionIds: Array.isArray(val.divisionIds) ? [...val.divisionIds] : [],
@@ -561,6 +571,7 @@ export function cloneStudentPlacements(
       completedJadwalIds: Array.isArray(val.completedJadwalIds)
         ? [...val.completedJadwalIds]
         : [],
+      divisionNotes,
       targetRealizations,
       updatedAt: val.updatedAt ? String(val.updatedAt) : undefined,
     };
@@ -692,11 +703,22 @@ export function sanitizeInternProgramConfig(
           }
         }
       }
+      const divisionNotes: Record<string, string> = {};
+      if (entry.divisionNotes && typeof entry.divisionNotes === 'object') {
+        for (const [dKey, dNote] of Object.entries(entry.divisionNotes)) {
+          const cleanDivId = String(dKey || '').trim().slice(0, 80);
+          const cleanNote = dNote ? String(dNote).trim().slice(0, 500) : '';
+          if (cleanDivId && validDivIds.has(cleanDivId) && cleanNote) {
+            divisionNotes[cleanDivId] = cleanNote;
+          }
+        }
+      }
       if (
         divisionIds.length > 0 ||
         teamName ||
         customTarget ||
         completedJadwalIds.length > 0 ||
+        Object.keys(divisionNotes).length > 0 ||
         Object.keys(targetRealizations).length > 0
       ) {
         studentPlacements[sid] = {
@@ -705,6 +727,7 @@ export function sanitizeInternProgramConfig(
           ...(teamName ? { teamName } : {}),
           ...(customTarget ? { customTarget } : {}),
           ...(completedJadwalIds.length > 0 ? { completedJadwalIds } : {}),
+          ...(Object.keys(divisionNotes).length > 0 ? { divisionNotes } : {}),
           ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
           ...(entry.updatedAt ? { updatedAt: String(entry.updatedAt) } : {}),
         };
@@ -759,6 +782,7 @@ export function getStudentPlacement(
     completedJadwalIds: Array.isArray(existing.completedJadwalIds)
       ? existing.completedJadwalIds
       : [],
+    divisionNotes: existing.divisionNotes || {},
     targetRealizations: existing.targetRealizations || {},
     updatedAt: existing.updatedAt,
   };

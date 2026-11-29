@@ -163,8 +163,17 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
   const [isProgramGuideOpen, setIsProgramGuideOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<'jadwal' | 'divisi'>('jadwal');
   const [activeGuideDivisionId, setActiveGuideDivisionId] = useState<string>(
-    () => studentPlacement.divisionIds[0] || programConfig.divisions[0]?.id || ''
+    () => relevantDivsInfo.divisions[0]?.id || programConfig.divisions[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (
+      relevantDivsInfo.divisions.length > 0 &&
+      !relevantDivsInfo.divisions.some((d) => d.id === activeGuideDivisionId)
+    ) {
+      setActiveGuideDivisionId(relevantDivsInfo.divisions[0].id);
+    }
+  }, [relevantDivsInfo.divisions, activeGuideDivisionId]);
 
   // Tab 3: Isi Hari Ini state
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIsoDateLocal());
@@ -554,8 +563,9 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
               </div>
               <div className="text-xs text-emerald-800 truncate">
                 {programConfig.dailySchedule.length} slot kerja harian ·{' '}
-                {programConfig.divisions.length} divisi · {competenceSummary.totalSubbabs} subbab
-                tugas
+                {relevantDivsInfo.divisions.length} divisi{' '}
+                {relevantDivsInfo.isExplicitlyPlaced ? 'penempatan Anda' : 'PKL'} ·{' '}
+                {competenceSummary.totalSubbabs} subbab tugas
               </div>
             </div>
           </div>
@@ -615,9 +625,9 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
             ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
-                  {programConfig.divisions.map((div, dIdx) => {
+                  {relevantDivsInfo.divisions.map((div, dIdx) => {
                     const active =
-                      (activeGuideDivisionId || programConfig.divisions[0]?.id) === div.id;
+                      (activeGuideDivisionId || relevantDivsInfo.divisions[0]?.id) === div.id;
                     return (
                       <button
                         key={div.id}
@@ -637,9 +647,10 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
 
                 {(() => {
                   const activeDiv =
-                    programConfig.divisions.find((d) => d.id === activeGuideDivisionId) ||
-                    programConfig.divisions[0];
+                    relevantDivsInfo.divisions.find((d) => d.id === activeGuideDivisionId) ||
+                    relevantDivsInfo.divisions[0];
                   if (!activeDiv) return null;
+                  const advisorNote = studentPlacement.divisionNotes?.[activeDiv.id];
                   return (
                     <div className="p-3.5 sm:p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
@@ -654,6 +665,14 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                         </div>
                       </div>
 
+                      {advisorNote && (
+                        <div className="p-2.5 rounded-xl bg-[#E8FAF3] border border-emerald-300 text-xs text-emerald-950 leading-relaxed">
+                          <span className="font-bold text-emerald-900">
+                            Catatan / Kesimpulan Pembimbing:{' '}
+                          </span>
+                          {advisorNote}
+                        </div>
+                      )}
                       {activeDiv.pembagianTim && (
                         <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed">
                           <span className="font-bold text-slate-900">Pembagian Tim: </span>
@@ -1580,7 +1599,13 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                   className="w-full h-11 px-3.5 py-2 text-base sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
                 >
                   <option value="">-- Pilih Divisi PKL (Opsional) --</option>
-                  {programConfig.divisions.map((div) => (
+                  {(relevantDivsInfo.placedDivisions.length > 0
+                    ? programConfig.divisions.filter(
+                        (d) =>
+                          studentPlacement.divisionIds.includes(d.id) || d.id === selectedDivisionId
+                      )
+                    : relevantDivsInfo.divisions
+                  ).map((div) => (
                     <option key={div.id} value={div.id}>
                       {div.nama} ({div.durasiHari} Hari · {div.periodeLabel || 'PKL'})
                       {studentPlacement.divisionIds.includes(div.id) ? ' ★ Penempatan Anda' : ''}

@@ -1790,11 +1790,23 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                       className="w-full h-11 px-3 py-2 text-base sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl"
                     >
                       <option value="">-- Tidak dipilih / Umum --</option>
-                      {programConfig.divisions.map((div) => (
-                        <option key={div.id} value={div.id}>
-                          {div.nama} ({div.durasiHari} Hari)
-                        </option>
-                      ))}
+                      {(() => {
+                        const placedSet = new Set(
+                          getStudentPlacement(programConfig, inspectedStudent?.id).divisionIds
+                        );
+                        const filtered =
+                          placedSet.size > 0
+                            ? programConfig.divisions.filter(
+                                (d) => placedSet.has(d.id) || d.id === modalDivisionId
+                              )
+                            : programConfig.divisions;
+                        return filtered.map((div) => (
+                          <option key={div.id} value={div.id}>
+                            {div.nama} ({div.durasiHari} Hari)
+                            {placedSet.has(div.id) ? ' ★ Penempatan' : ''}
+                          </option>
+                        ));
+                      })()}
                     </select>
                   </div>
 

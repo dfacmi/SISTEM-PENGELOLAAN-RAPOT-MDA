@@ -175,6 +175,8 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
         divisionIds: [],
         teamName: '',
         customTarget: '',
+        completedJadwalIds: [],
+        divisionNotes: {},
         targetRealizations: {},
       }
     );
@@ -190,6 +192,8 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
         divisionIds: [],
         teamName: '',
         customTarget: '',
+        completedJadwalIds: [],
+        divisionNotes: {},
         targetRealizations: {},
       };
       return {
@@ -1741,6 +1745,28 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                       </div>
                     </div>
                   )}
+
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Catatan / Kesimpulan Pembimbing atau Pengawas (Divisi Ini — Cetak PDF LPJ)
+                    </label>
+                    <textarea
+                      rows={2}
+                      disabled={!canManagePlacements}
+                      value={targetModalPlacement.divisionNotes?.[div.id] || ''}
+                      onChange={(e) =>
+                        updateDraftPlacement(targetModalStudent.id, (cur) => ({
+                          ...cur,
+                          divisionNotes: {
+                            ...(cur.divisionNotes || {}),
+                            [div.id]: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Tulis catatan evaluasi, capaian, atau kesimpulan pembimbing untuk divisi ini..."
+                      className="w-full px-3 py-2 text-base sm:text-sm leading-relaxed bg-slate-50 border border-slate-200 rounded-lg resize-y"
+                    />
+                  </div>
 
                   <div className="space-y-2.5">
                     {div.targetHasil.map((targetLabel, tIdx) => {
