@@ -94,7 +94,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
 
   const [showAddDivForm, setShowAddDivForm] = useState(false);
   const [newDivName, setNewDivName] = useState('');
-  const [newDivDays, setNewDivDays] = useState('14');
+  const [newDivDays, setNewDivDays] = useState('');
   const [newDivPeriod, setNewDivPeriod] = useState('');
 
   const [showAddSubbab, setShowAddSubbab] = useState(false);
@@ -278,20 +278,24 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     setEditingTargetIdx(null);
     setEditingScheduleSlotId(null);
     setStatusNotice(
-      'Panduan master dikembalikan ke Standar PKL 60 Hari (penempatan santri tetap aman). Klik "Simpan Perubahan" untuk menerapkan ke Google Sheets.'
+      'Panduan master dikembalikan ke Pengaturan Awal PKL (penempatan santri tetap aman). Klik "Simpan Perubahan" untuk menerapkan ke Google Sheets.'
     );
   };
 
   const handleAddDivision = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManage || !newDivName.trim()) return;
-    const durasiNum = Math.max(1, Math.min(365, Math.round(Number(newDivDays) || 14)));
+    const parsedDays = Number(newDivDays);
+    const durasiNum =
+      Number.isFinite(parsedDays) && parsedDays > 0
+        ? Math.min(365, Math.round(parsedDays))
+        : 0;
     const newId = `div_${Date.now().toString(36)}`;
     const created: InternDivision = {
       id: newId,
       nama: newDivName.trim(),
       durasiHari: durasiNum,
-      periodeLabel: newDivPeriod.trim() || `${durasiNum} Hari`,
+      periodeLabel: newDivPeriod.trim(),
       pembagianTim: '',
       catatanSop: '',
       subbabs: [],
@@ -305,7 +309,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     setActiveDivId(newId);
     setShowAddDivForm(false);
     setNewDivName('');
-    setNewDivDays('14');
+    setNewDivDays('');
     setNewDivPeriod('');
   };
 
@@ -353,13 +357,13 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-              Pengaturan Program PKL 60 Hari
+              Pengaturan Program PKL &amp; Magang
             </div>
             <h2 className="font-display font-bold text-base sm:text-xl text-slate-900 mt-0.5">
               Penempatan Santri, Divisi &amp; Jadwal Kerja PKL
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
-              Panduan standar PKL 60 Hari sudah terisi otomatis. Edit hanya jika diperlukan, atau langsung atur divisi tiap santri.
+              Panduan umum divisi, tugas, target, dan jadwal kerja PKL sudah terisi dan bersifat fleksibel. Edit sesuai periode PKL berjalan atau langsung atur penempatan tiap santri.
             </p>
           </div>
 
@@ -385,7 +389,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                     className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>Reset Standar 60 Hari</span>
+                    <span>Reset Panduan Awal</span>
                   </button>
                   <button
                     type="button"
@@ -743,7 +747,11 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                         isActive ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-700'
                       }`}
                     >
-                      {div.durasiHari} Hr
+                      {div.periodeLabel
+                        ? div.periodeLabel
+                        : div.durasiHari > 0
+                          ? `${div.durasiHari} Hr`
+                          : `${div.subbabs.length} Subbab`}
                     </span>
                   </button>
                 );
@@ -779,23 +787,28 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Durasi (Hari)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Target Hari (Opsional)
+                  </label>
                   <input
                     type="number"
-                    min={1}
+                    min={0}
                     max={365}
                     value={newDivDays}
                     onChange={(e) => setNewDivDays(e.target.value)}
+                    placeholder="Fleksibel"
                     className="w-full h-11 px-3 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-xl"
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Periode</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Periode (Opsional)
+                  </label>
                   <input
                     type="text"
                     value={newDivPeriod}
                     onChange={(e) => setNewDivPeriod(e.target.value)}
-                    placeholder="Bulan 2 Minggu 3–4"
+                    placeholder="Contoh: 1 Des – 9 Jan"
                     className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
                   />
                 </div>
@@ -830,12 +843,19 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">
                           {activeDivision.nama}
                         </h3>
-                        <span className="px-2.5 py-0.5 rounded-lg bg-[#E8FAF3] border border-emerald-200 text-emerald-900 text-xs font-bold tabular-nums">
-                          {activeDivision.durasiHari} Hari
-                        </span>
+                        {activeDivision.durasiHari > 0 && (
+                          <span className="px-2.5 py-0.5 rounded-lg bg-[#E8FAF3] border border-emerald-200 text-emerald-900 text-xs font-bold tabular-nums">
+                            {activeDivision.durasiHari} Hari
+                          </span>
+                        )}
                         {activeDivision.periodeLabel && (
                           <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">
                             {activeDivision.periodeLabel}
+                          </span>
+                        )}
+                        {activeDivision.durasiHari <= 0 && !activeDivision.periodeLabel && (
+                          <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
+                            Periode Fleksibel (Sesuai Jadwal Santri)
                           </span>
                         )}
                       </div>
@@ -903,29 +923,36 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                       </div>
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Durasi (Hari)
+                          Target Hari (Opsional)
                         </label>
                         <input
                           type="number"
-                          min={1}
+                          min={0}
                           max={365}
-                          value={activeDivision.durasiHari}
-                          onChange={(e) =>
+                          value={activeDivision.durasiHari > 0 ? activeDivision.durasiHari : ''}
+                          placeholder="Fleksibel"
+                          onChange={(e) => {
+                            const rawVal = e.target.value.trim();
+                            const num = Number(rawVal);
                             updateDivision(activeDivision.id, (d) => ({
                               ...d,
-                              durasiHari: Math.max(1, Math.min(365, Number(e.target.value) || 14)),
-                            }))
-                          }
+                              durasiHari:
+                                rawVal === '' || !Number.isFinite(num) || num <= 0
+                                  ? 0
+                                  : Math.min(365, Math.round(num)),
+                            }));
+                          }}
                           className="w-full h-11 px-3 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-xl"
                         />
                       </div>
                       <div className="sm:col-span-4">
                         <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Label Periode
+                          Label Periode / Jadwal (Opsional)
                         </label>
                         <input
                           type="text"
                           value={activeDivision.periodeLabel}
+                          placeholder="Contoh: 1 Des – 9 Jan (kosongkan jika umum)"
                           onChange={(e) =>
                             updateDivision(activeDivision.id, (d) => ({
                               ...d,

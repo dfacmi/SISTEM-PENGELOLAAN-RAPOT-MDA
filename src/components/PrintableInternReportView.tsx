@@ -882,8 +882,14 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
 
   const relevantDivInfo = useMemo(
-    () => resolveStudentRelevantDivisions(programConfig, student?.id, studentLogs),
-    [programConfig, student?.id, studentLogs]
+    () =>
+      resolveStudentRelevantDivisions(
+        programConfig,
+        student?.id,
+        studentLogs,
+        profile
+      ),
+    [programConfig, student?.id, studentLogs, profile]
   );
 
   const stats = useMemo(
@@ -1203,10 +1209,15 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
 
   const daysInSelectedMonth = getDaysInYearMonth(selectedMatrixMonth);
   const fullMatrixOnPage1 = trackerItems.length <= 9;
-  const activeRatioPct = Math.min(
-    100,
-    Math.round((stats.totalDays / Math.max(1, relevantDivInfo.targetDaysTotal)) * 100)
-  );
+  const activeRatioPct =
+    relevantDivInfo.targetDaysTotal > 0
+      ? Math.min(
+          100,
+          Math.round((stats.totalDays / relevantDivInfo.targetDaysTotal) * 100)
+        )
+      : stats.totalDays > 0
+        ? 100
+        : 0;
   const totalTrackerYes = stats.sholatYesTotal + stats.otherYesTotal;
   const totalTrackerAnswered = stats.sholatAnsweredTotal + stats.otherAnsweredTotal;
   const trackerCompliancePct =
@@ -1214,7 +1225,13 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   const placedDivisionsSummaryText =
     relevantDivInfo.placedDivisions.length > 0
       ? relevantDivInfo.placedDivisions
-          .map((d) => `${d.nama} (${d.durasiHari} Hr)`)
+          .map((d) =>
+            d.durasiHari > 0
+              ? `${d.nama} (${d.durasiHari} Hr)`
+              : d.periodeLabel
+                ? `${d.nama} (${d.periodeLabel})`
+                : d.nama
+          )
           .join(', ')
       : relevantDivInfo.divisions.length > 0
         ? relevantDivInfo.divisions.map((d) => d.nama).join(', ')
@@ -1424,7 +1441,9 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                               Identitas, Penempatan &amp; Jadwal Kerja Harian
                             </span>
                             <span className="text-[10.5px] font-bold text-[#0f766e] tabular-nums shrink-0">
-                              {stats.totalDays} / {relevantDivInfo.targetDaysTotal} Hari PKL Tercatat
+                              {relevantDivInfo.targetDaysTotal > 0
+                                ? `${stats.totalDays} / ${relevantDivInfo.targetDaysTotal} Hari PKL Tercatat`
+                                : `${stats.totalDays} Hari PKL Tercatat`}
                             </span>
                           </div>
 
@@ -1533,7 +1552,11 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           <Page1MiniKpiDonut
                             title="Hari Aktif PKL"
                             pct={activeRatioPct}
-                            primaryText={`${stats.totalDays} / ${relevantDivInfo.targetDaysTotal} Hari`}
+                            primaryText={
+                              relevantDivInfo.targetDaysTotal > 0
+                                ? `${stats.totalDays} / ${relevantDivInfo.targetDaysTotal} Hari`
+                                : `${stats.totalDays} Hari`
+                            }
                             secondaryText={`Jadwal patuh: ${competenceSummary.logsWithScheduleCount} hr`}
                             accentColor="#059669"
                             darkColor={theme.darkPill}
@@ -1656,8 +1679,8 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                 {div.nama}
                               </div>
                               <div className="text-[10px] text-slate-600 tabular-nums leading-snug">
-                                Durasi: {div.durasiHari} Hari
-                                {div.periodeLabel ? ` · ${div.periodeLabel}` : ''} ·{' '}
+                                {div.durasiHari > 0 ? `Durasi: ${div.durasiHari} Hari · ` : ''}
+                                {div.periodeLabel ? `${div.periodeLabel} · ` : ''}
                                 {divLogsCount} hari jurnal tercatat
                               </div>
                             </div>

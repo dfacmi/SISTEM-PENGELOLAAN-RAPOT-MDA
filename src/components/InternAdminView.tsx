@@ -232,9 +232,10 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
       resolveStudentRelevantDivisions(
         programConfig,
         activeMatrixStudent?.id,
-        activeMatrixLogs
+        activeMatrixLogs,
+        activeMatrixStudent ? profileMap.get(activeMatrixStudent.id) : undefined
       ),
-    [programConfig, activeMatrixStudent?.id, activeMatrixLogs]
+    [programConfig, activeMatrixStudent, activeMatrixLogs, profileMap]
   );
 
   const activeMatrixCompetence = useMemo(
@@ -1194,7 +1195,12 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                             {item.division.nama}
                           </div>
                           <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                            {item.division.durasiHari} Hari · {item.logsCount} log divisi
+                            {item.division.durasiHari > 0
+                              ? `${item.division.durasiHari} Hari · `
+                              : item.division.periodeLabel
+                                ? `${item.division.periodeLabel} · `
+                                : ''}
+                            {item.logsCount} log divisi
                           </div>
                         </div>
                         <span className="px-2.5 py-1 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-bold tabular-nums shrink-0">
@@ -1802,7 +1808,12 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                             : programConfig.divisions;
                         return filtered.map((div) => (
                           <option key={div.id} value={div.id}>
-                            {div.nama} ({div.durasiHari} Hari)
+                            {div.nama}
+                            {div.durasiHari > 0
+                              ? ` (${div.durasiHari} Hari)`
+                              : div.periodeLabel
+                                ? ` (${div.periodeLabel})`
+                                : ''}
                             {placedSet.has(div.id) ? ' ★ Penempatan' : ''}
                           </option>
                         ));

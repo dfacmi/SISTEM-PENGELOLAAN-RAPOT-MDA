@@ -24,8 +24,8 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
   {
     id: 'div-konten-digital',
     nama: 'Divisi Konten & Pemasaran Digital',
-    durasiHari: 30,
-    periodeLabel: '30 Hari (Bulan 1)',
+    durasiHari: 0,
+    periodeLabel: '',
     pembagianTim:
       'Tim A: Riset & Copywriting · Tim B: Fotografi Produk & Desain Grafis · Tim C: Videografi & Talent/Model · Tim D: Video Editing, Social Media Admin & Evaluasi Konten',
     catatanSop:
@@ -61,8 +61,8 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
   {
     id: 'div-konveksi-produksi',
     nama: 'Divisi Konveksi & Produksi',
-    durasiHari: 14,
-    periodeLabel: '14 Hari (Bulan 2 · Minggu 1–2)',
+    durasiHari: 0,
+    periodeLabel: '',
     catatanSop:
       'SOP Keselamatan Kerja (K3): Gunakan pelindung jari saat cutting & menjahit, matikan mesin jahit/obras/setrika saat istirahat, dan jaga kerapian alat tajam di meja kerja.',
     subbabs: [
@@ -94,8 +94,8 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
   {
     id: 'div-gudang-packing',
     nama: 'Divisi Gudang & Packing',
-    durasiHari: 14,
-    periodeLabel: '14 Hari (Bulan 2 · Minggu 3–4)',
+    durasiHari: 0,
+    periodeLabel: '',
     catatanSop:
       'Pastikan setiap barang masuk/keluar tercatat langsung di buku/sistem inventory dan lakukan pengecekan ganda (double-check) label serta resi sebelum serah terima ke ekspedisi.',
     subbabs: [

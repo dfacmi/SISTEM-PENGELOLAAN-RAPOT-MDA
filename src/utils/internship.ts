@@ -8,6 +8,7 @@ import type {
   InternDailyScheduleSlot,
   InternDivision,
   InternHourlyBlocks,
+  InternProfile,
   InternProgramConfig,
   InternStudentPlacement,
   InternTargetRealization,
@@ -713,14 +714,27 @@ export function sanitizeInternProgramConfig(
         .map((t) => String(t || '').trim().slice(0, 220))
         .filter((t) => t.length > 0);
 
+      const rawPeriodeLabel = String(div?.periodeLabel || '').trim().slice(0, 80);
+      const isLegacyFixedPeriod =
+        (divId === 'div-konten-digital' &&
+          rawPeriodeLabel === '30 Hari (Bulan 1)' &&
+          durasiNum === 30) ||
+        (divId === 'div-konveksi-produksi' &&
+          rawPeriodeLabel === '14 Hari (Bulan 2 · Minggu 1–2)' &&
+          durasiNum === 14) ||
+        (divId === 'div-gudang-packing' &&
+          rawPeriodeLabel === '14 Hari (Bulan 2 · Minggu 3–4)' &&
+          durasiNum === 14);
+
       return {
         id: divId,
         nama: String(div?.nama || '').trim().slice(0, 140),
-        durasiHari:
-          Number.isFinite(durasiNum) && durasiNum > 0
+        durasiHari: isLegacyFixedPeriod
+          ? 0
+          : Number.isFinite(durasiNum) && durasiNum > 0
             ? Math.min(365, Math.round(durasiNum))
-            : 14,
-        periodeLabel: String(div?.periodeLabel || '').trim().slice(0, 80),
+            : 0,
+        periodeLabel: isLegacyFixedPeriod ? '' : rawPeriodeLabel,
         pembagianTim: div?.pembagianTim ? String(div.pembagianTim).trim().slice(0, 400) : '',
         catatanSop: div?.catatanSop ? String(div.catatanSop).trim().slice(0, 500) : '',
         subbabs,
@@ -869,7 +883,8 @@ export function getStudentPlacement(
 export function resolveStudentRelevantDivisions(
   program: InternProgramConfig,
   studentId: string | undefined,
-  logs: InternDailyLog[]
+  logs: InternDailyLog[],
+  profile?: Pick<InternProfile, 'mulaiTanggal' | 'selesaiTanggal'> | null
 ): {
   divisions: InternDivision[];
   placedDivisions: InternDivision[];
@@ -893,12 +908,12 @@ export function resolveStudentRelevantDivisions(
     divisions = [...program.divisions];
   }
 
+  const profilePeriodDays = countInclusiveDays(profile?.mulaiTanggal, profile?.selesaiTanggal);
   const rawDaysSum = divisions.reduce((sum, d) => sum + (Number(d.durasiHari) || 0), 0);
-  // Standard PKL 60 days if all 3 divisions or unset; otherwise sum of placed divisions (min 1)
+  // Prioritaskan durasi kalender aktual pada profil santri (mis. 1 Des–9 Jan = 40 hari),
+  // lalu jumlah target hari divisi jika diisi; jika fleksibel/kosong bernilai 0 tanpa asumsi 60 hari.
   const targetDaysTotal =
-    placedDivisions.length > 0 && placedDivisions.length < program.divisions.length
-      ? Math.max(1, rawDaysSum)
-      : Math.max(60, rawDaysSum || 60);
+    profilePeriodDays > 0 ? profilePeriodDays : rawDaysSum > 0 ? rawDaysSum : 0;
 
   return {
     divisions,

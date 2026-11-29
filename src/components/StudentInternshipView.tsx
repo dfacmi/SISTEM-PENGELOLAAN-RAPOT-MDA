@@ -155,8 +155,14 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
   );
 
   const relevantDivsInfo = useMemo(
-    () => resolveStudentRelevantDivisions(programConfig, student?.id, studentLogs),
-    [programConfig, student?.id, studentLogs]
+    () =>
+      resolveStudentRelevantDivisions(
+        programConfig,
+        student?.id,
+        studentLogs,
+        existingProfile
+      ),
+    [programConfig, student?.id, studentLogs, existingProfile]
   );
 
   // Collapsible Program Guide state (collapsed by default on mobile & desktop)
@@ -639,7 +645,12 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                             : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-emerald-50'
                         }`}
                       >
-                        {dIdx + 1}. {div.nama} ({div.durasiHari} Hr)
+                        {dIdx + 1}. {div.nama}
+                        {div.periodeLabel
+                          ? ` (${div.periodeLabel})`
+                          : div.durasiHari > 0
+                            ? ` (${div.durasiHari} Hr)`
+                            : ''}
                       </button>
                     );
                   })}
@@ -658,10 +669,13 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                           <div className="text-sm sm:text-base font-bold text-slate-900">
                             {activeDiv.nama}
                           </div>
-                          <div className="text-xs text-slate-600 mt-0.5">
-                            Durasi: {activeDiv.durasiHari} Hari
-                            {activeDiv.periodeLabel ? ` · ${activeDiv.periodeLabel}` : ''}
-                          </div>
+                          {(activeDiv.durasiHari > 0 || activeDiv.periodeLabel) && (
+                            <div className="text-xs text-slate-600 mt-0.5">
+                              {activeDiv.durasiHari > 0 ? `Durasi: ${activeDiv.durasiHari} Hari` : ''}
+                              {activeDiv.durasiHari > 0 && activeDiv.periodeLabel ? ' · ' : ''}
+                              {activeDiv.periodeLabel || ''}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -1048,7 +1062,12 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                         {item.division.nama}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                        {item.division.durasiHari} Hari · {item.logsCount} hari tercatat
+                        {item.division.durasiHari > 0
+                          ? `${item.division.durasiHari} Hari · `
+                          : item.division.periodeLabel
+                            ? `${item.division.periodeLabel} · `
+                            : ''}
+                        {item.logsCount} hari tercatat
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-bold tabular-nums shrink-0">
@@ -1565,7 +1584,12 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                             }`}
                           >
                             {active ? '✓ ' : ''}
-                            {div.nama} ({div.durasiHari} Hr)
+                            {div.nama}
+                            {div.periodeLabel
+                              ? ` (${div.periodeLabel})`
+                              : div.durasiHari > 0
+                                ? ` (${div.durasiHari} Hr)`
+                                : ''}
                           </button>
                         );
                       })}
@@ -1607,7 +1631,12 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                     : relevantDivsInfo.divisions
                   ).map((div) => (
                     <option key={div.id} value={div.id}>
-                      {div.nama} ({div.durasiHari} Hari · {div.periodeLabel || 'PKL'})
+                      {div.nama}
+                      {div.periodeLabel
+                        ? ` (${div.periodeLabel})`
+                        : div.durasiHari > 0
+                          ? ` (${div.durasiHari} Hari)`
+                          : ''}
                       {studentPlacement.divisionIds.includes(div.id) ? ' ★ Penempatan Anda' : ''}
                     </option>
                   ))}

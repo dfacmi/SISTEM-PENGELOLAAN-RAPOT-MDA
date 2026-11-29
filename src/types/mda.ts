@@ -102,7 +102,7 @@ export interface BrandingTemplateConfig {
   internHalamanPerJuz?: number;
   // Legacy alias untuk kompatibilitas data lama
   internLembarPerJuz?: number;
-  // Konfigurasi Program PKL 60 Hari (Jadwal Harian, Divisi, Subbab & Target)
+  // Konfigurasi Program PKL (Jadwal Harian, Divisi, Subbab & Target)
   internProgramConfig?: InternProgramConfig;
 }
 
