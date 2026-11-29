@@ -52,6 +52,7 @@ import {
   formatMagangPeriodRange,
   formatTanggalIndonesia,
   formatTanggalShort,
+  getStudentPlacement,
   getTodayIsoDateLocal,
   getTrackerGroupLabel,
   INTERN_HOURLY_BLOCK_DEFS,
@@ -60,6 +61,7 @@ import {
   resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
+  resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { mergeTemplateConfig } from '../utils/theme';
 import { MagangPeriodPicker } from './MagangPeriodPicker';
@@ -147,11 +149,21 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
     setProfileError(null);
   }, [existingProfile, student?.id]);
 
+  const studentPlacement = useMemo(
+    () => getStudentPlacement(programConfig, student?.id),
+    [programConfig, student?.id]
+  );
+
+  const relevantDivsInfo = useMemo(
+    () => resolveStudentRelevantDivisions(programConfig, student?.id, studentLogs),
+    [programConfig, student?.id, studentLogs]
+  );
+
   // Collapsible Program Guide state (collapsed by default on mobile & desktop)
   const [isProgramGuideOpen, setIsProgramGuideOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<'jadwal' | 'divisi'>('jadwal');
   const [activeGuideDivisionId, setActiveGuideDivisionId] = useState<string>(
-    () => programConfig.divisions[0]?.id || ''
+    () => studentPlacement.divisionIds[0] || programConfig.divisions[0]?.id || ''
   );
 
   // Tab 3: Isi Hari Ini state
@@ -212,11 +224,11 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
       setKejadianPenting('');
       setFotoUrls([]);
       setVideoUrl('');
-      setSelectedDivisionId('');
+      setSelectedDivisionId(studentPlacement.divisionIds[0] || '');
       setCompletedSubbabIds([]);
       setCompletedScheduleIds([]);
     }
-  }, [logForSelectedDate, selectedDate, student?.id]);
+  }, [logForSelectedDate, selectedDate, student?.id, studentPlacement.divisionIds]);
 
   const stats = useMemo(
     () => computeInternTrackerStats(studentLogs, trackerItems),
@@ -227,8 +239,13 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
     [studentLogs, halamanPerJuz]
   );
   const competenceSummary = useMemo(
-    () => computeStudentDivisionCompetence(studentLogs, programConfig),
-    [studentLogs, programConfig]
+    () =>
+      computeStudentDivisionCompetence(
+        studentLogs,
+        programConfig,
+        relevantDivsInfo.divisions.map((d) => d.id)
+      ),
+    [studentLogs, programConfig, relevantDivsInfo.divisions]
   );
   const subbabNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -960,12 +977,23 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
           <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h2 className="font-bold text-base sm:text-lg text-slate-900 flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-emerald-700" />
-                  <span>Progres Kompetensi Divisi &amp; Subbab PKL</span>
+                <h2 className="font-bold text-base sm:text-lg text-slate-900 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-emerald-700" />
+                    <span>Progres Kompetensi Divisi &amp; Subbab PKL</span>
+                  </span>
+                  {studentPlacement.teamName && (
+                    <span className="px-2 py-0.5 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-bold">
+                      {studentPlacement.teamName}
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                  Terekam otomatis dari pilihan Divisi &amp; Subbab pada halaman Isi Hari Ini untuk bahan Laporan Pertanggungjawaban (LPJ).
+                  {relevantDivsInfo.isExplicitlyPlaced
+                    ? `Menampilkan divisi penempatan Anda (${relevantDivsInfo.placedDivisions
+                        .map((d) => d.nama)
+                        .join(', ')}) dari jurnal harian untuk bahan LPJ.`
+                    : 'Terekam otomatis dari pilihan Divisi & Subbab pada halaman Isi Hari Ini untuk bahan Laporan Pertanggungjawaban (LPJ).'}
                 </p>
               </div>
               <div className="px-3.5 py-2 rounded-xl bg-[#E8FAF3] border border-emerald-200 text-xs sm:text-sm font-bold text-emerald-900 tabular-nums self-start sm:self-auto">
@@ -974,7 +1002,22 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            {studentPlacement.customTarget && (
+              <div className="p-3 rounded-xl bg-[#E8FAF3]/65 border border-emerald-200 text-xs sm:text-sm text-emerald-950">
+                <span className="font-bold text-emerald-900">Target Khusus Anda: </span>
+                <span>{studentPlacement.customTarget}</span>
+              </div>
+            )}
+
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                competenceSummary.divisions.length === 1
+                  ? 'lg:grid-cols-1'
+                  : competenceSummary.divisions.length === 2
+                    ? 'lg:grid-cols-2'
+                    : 'lg:grid-cols-3'
+              }`}
+            >
               {competenceSummary.divisions.map((item) => (
                 <div
                   key={item.division.id}
@@ -1468,6 +1511,56 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                 </div>
               </div>
 
+              {(relevantDivsInfo.placedDivisions.length > 0 ||
+                studentPlacement.teamName ||
+                studentPlacement.customTarget) && (
+                <div className="p-3.5 rounded-xl bg-[#E8FAF3] border border-emerald-300 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs sm:text-sm font-bold text-emerald-950">
+                      Penempatan Divisi Anda
+                      {studentPlacement.teamName ? ` · ${studentPlacement.teamName}` : ''}
+                    </div>
+                    <span className="text-xs text-emerald-800 font-semibold">
+                      Ketuk divisi untuk pilih cepat
+                    </span>
+                  </div>
+                  {relevantDivsInfo.placedDivisions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {relevantDivsInfo.placedDivisions.map((div) => {
+                        const active = selectedDivisionId === div.id;
+                        return (
+                          <button
+                            key={`quick-div-${div.id}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedDivisionId(div.id);
+                              const allowedIds = new Set(div.subbabs.map((sb) => sb.id));
+                              setCompletedSubbabIds((prev) =>
+                                prev.filter((id) => allowedIds.has(id))
+                              );
+                            }}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                              active
+                                ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                                : 'bg-white border-emerald-300 text-emerald-950 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}
+                            {div.nama} ({div.durasiHari} Hr)
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {studentPlacement.customTarget && (
+                    <div className="text-xs text-emerald-900 leading-relaxed pt-0.5 border-t border-emerald-200/80">
+                      <span className="font-bold">Target Khusus: </span>
+                      {studentPlacement.customTarget}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Divisi PKL Hari Ini
@@ -1490,6 +1583,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                   {programConfig.divisions.map((div) => (
                     <option key={div.id} value={div.id}>
                       {div.nama} ({div.durasiHari} Hari · {div.periodeLabel || 'PKL'})
+                      {studentPlacement.divisionIds.includes(div.id) ? ' ★ Penempatan Anda' : ''}
                     </option>
                   ))}
                 </select>

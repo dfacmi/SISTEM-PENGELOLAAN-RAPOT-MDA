@@ -71,6 +71,7 @@ import type {
   InternDailyLog,
   InternProfile,
   InternProgramConfig,
+  InternStudentPlacement,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -2600,6 +2601,125 @@ export function createApiApp(): express.Express {
       res.json({ data: scopeDatabaseForSession(nextDb, session) });
     } catch (err: any) {
       res.status(502).json({ error: err.message || 'Gagal menyimpan pengaturan item tracker.' });
+    }
+  });
+
+  app.post('/api/internship/placements/save', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const session = req.session!;
+      if (session.role !== 'admin' && session.role !== 'guru') {
+        res.status(403).json({ error: 'Hanya Admin atau Pembimbing yang dapat mengatur penempatan PKL santri.' });
+        return;
+      }
+      const storage = await resolveBackendStorage(req);
+      if (storage.mode === 'none') {
+        res.status(503).json({ error: 'Google Sheets belum terhubung.' });
+        return;
+      }
+      const { studentPlacements } = req.body as {
+        studentPlacements?: Record<string, InternStudentPlacement>;
+      };
+      if (!studentPlacements || typeof studentPlacements !== 'object') {
+        res.status(400).json({ error: 'Data penempatan santri tidak valid.' });
+        return;
+      }
+
+      const currentDb = await loadDbFromStorage(storage);
+      const currentProgram =
+        currentDb.templateConfig?.internProgramConfig &&
+        typeof currentDb.templateConfig.internProgramConfig === 'object' &&
+        Array.isArray(currentDb.templateConfig.internProgramConfig.divisions)
+          ? currentDb.templateConfig.internProgramConfig
+          : DEFAULT_TEMPLATE_CONFIG.internProgramConfig!;
+
+      const validDivIds = new Set(currentProgram.divisions.map((d) => d.id));
+      const teacher =
+        session.role === 'guru'
+          ? currentDb.teachers.find((t) => t.id === session.teacherId)
+          : undefined;
+      const mergedPlacements: Record<string, InternStudentPlacement> = {
+        ...(currentProgram.studentPlacements || {}),
+      };
+
+      for (const [key, entry] of Object.entries(studentPlacements)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const sid = String(entry.studentId || key).trim().slice(0, 80);
+        if (!sid) continue;
+        const studentObj = currentDb.students.find((s) => s.id === sid);
+        if (!studentObj) continue;
+        if (session.role === 'guru' && !isTeacherAuthorizedForStudent(teacher, studentObj)) {
+          continue;
+        }
+        const divisionIds = Array.isArray(entry.divisionIds)
+          ? Array.from(
+              new Set(
+                entry.divisionIds
+                  .map((id) => String(id || '').trim())
+                  .filter((id) => validDivIds.has(id))
+              )
+            )
+          : [];
+        const teamName = entry.teamName ? String(entry.teamName).trim().slice(0, 80) : '';
+        const customTarget = entry.customTarget
+          ? String(entry.customTarget).trim().slice(0, 400)
+          : '';
+        const targetRealizations: InternStudentPlacement['targetRealizations'] = {};
+        if (entry.targetRealizations && typeof entry.targetRealizations === 'object') {
+          for (const [tKey, tVal] of Object.entries(entry.targetRealizations)) {
+            if (!tVal || typeof tVal !== 'object') continue;
+            const cleanKey = String(tKey || '').trim().slice(0, 100);
+            if (!cleanKey) continue;
+            const status =
+              tVal.status === 'tercapai' || tVal.status === 'proses' ? tVal.status : 'belum';
+            const realisasi = tVal.realisasi ? String(tVal.realisasi).trim().slice(0, 220) : '';
+            const catatanPembimbing = tVal.catatanPembimbing
+              ? String(tVal.catatanPembimbing).trim().slice(0, 260)
+              : '';
+            if (status !== 'belum' || realisasi || catatanPembimbing) {
+              targetRealizations[cleanKey] = {
+                status,
+                ...(realisasi ? { realisasi } : {}),
+                ...(catatanPembimbing ? { catatanPembimbing } : {}),
+              };
+            }
+          }
+        }
+        if (
+          divisionIds.length > 0 ||
+          teamName ||
+          customTarget ||
+          Object.keys(targetRealizations).length > 0
+        ) {
+          mergedPlacements[sid] = {
+            studentId: sid,
+            divisionIds,
+            ...(teamName ? { teamName } : {}),
+            ...(customTarget ? { customTarget } : {}),
+            ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
+            updatedAt: new Date().toISOString(),
+          };
+        } else {
+          delete mergedPlacements[sid];
+        }
+      }
+
+      const nextTemplate: BrandingTemplateConfig = {
+        ...DEFAULT_TEMPLATE_CONFIG,
+        ...(currentDb.templateConfig || {}),
+        internProgramConfig: {
+          ...currentProgram,
+          studentPlacements: mergedPlacements,
+        },
+      };
+
+      const nextDb =
+        storage.mode === 'apps_script'
+          ? await saveTemplateConfigInAppsScript(storage.apiUrl, storage.secret, nextTemplate)
+          : await saveTemplateConfigInSheet(storage.token, storage.spreadsheetId, nextTemplate);
+
+      res.json({ data: scopeDatabaseForSession(nextDb, session) });
+    } catch (err: any) {
+      res.status(502).json({ error: err.message || 'Gagal menyimpan penempatan PKL santri.' });
     }
   });
 

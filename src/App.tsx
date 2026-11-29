@@ -76,6 +76,7 @@ import {
   saveAllAppsScriptOnServer,
   saveCbtExamOnServer,
   saveCbtQuestionsOnServer,
+  saveInternPlacementsOnServer,
   saveInternTrackerConfigOnServer,
   saveReportOnServer,
   saveReportsBatchOnServer,
@@ -103,6 +104,7 @@ import {
   InternDailyLog,
   InternProfile,
   InternProgramConfig,
+  InternStudentPlacement,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -1539,6 +1541,48 @@ export default function App() {
     } catch (err: any) {
       setSyncState('error');
       showToast('err', err.message || 'Gagal menyimpan pengaturan program PKL.');
+      return false;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleSaveInternPlacements = async (
+    studentPlacements: Record<string, InternStudentPlacement>
+  ): Promise<boolean> => {
+    const baseProgram =
+      tpl.internProgramConfig || DEFAULT_TEMPLATE_CONFIG.internProgramConfig!;
+
+    if (previewSampleMode) {
+      setDb((prev) => ({
+        ...prev,
+        templateConfig: {
+          ...tpl,
+          internProgramConfig: {
+            ...baseProgram,
+            studentPlacements,
+          },
+        },
+      }));
+      showToast('ok', 'Penempatan divisi & target PKL santri diperbarui di mode pratinjau.');
+      return true;
+    }
+
+    if (!ensureOnlineForWrite()) return false;
+    setIsSyncing(true);
+    setSyncState('saving');
+    try {
+      const res = await saveInternPlacementsOnServer(studentPlacements);
+      applyServerDatabase(res.data);
+      if (res.data.templateConfig) {
+        setPublicTemplateConfig(res.data.templateConfig);
+      }
+      setSyncState('saved');
+      showToast('ok', 'Penempatan divisi & target santri tersimpan ke Google Sheets.');
+      return true;
+    } catch (err: any) {
+      setSyncState('error');
+      showToast('err', err.message || 'Gagal menyimpan penempatan santri.');
       return false;
     } finally {
       setIsSyncing(false);
@@ -3511,12 +3555,14 @@ export default function App() {
               <InternAdminView
                 db={db}
                 canManageTrackerItems={effectiveRole === 'admin'}
+                canManagePlacements={effectiveRole === 'admin' || effectiveRole === 'guru'}
                 templateConfig={tpl}
                 isBusy={isSyncing}
                 onSaveInternProfile={handleSaveInternProfile}
                 onSaveDailyLog={handleSaveInternDailyLog}
                 onSaveTrackerItems={handleSaveInternTrackerItems}
                 onSaveProgramConfig={handleSaveInternProgramConfig}
+                onSaveStudentPlacements={handleSaveInternPlacements}
                 onOpenPrintInternReport={(id) => setInternReportStudentId(id)}
               />
             ))}

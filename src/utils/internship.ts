@@ -9,6 +9,9 @@ import type {
   InternDivision,
   InternHourlyBlocks,
   InternProgramConfig,
+  InternStudentPlacement,
+  InternTargetRealization,
+  InternTargetStatus,
   InternTrackerGroup,
   InternTrackerItem,
   InternTrackerMode,
@@ -529,6 +532,39 @@ export function buildMutabaahMatrixData(
   };
 }
 
+export function cloneStudentPlacements(
+  raw?: Record<string, InternStudentPlacement> | null
+): Record<string, InternStudentPlacement> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, InternStudentPlacement> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!val || typeof val !== 'object') continue;
+    const sid = String(val.studentId || key).trim();
+    if (!sid) continue;
+    const targetRealizations: Record<string, InternTargetRealization> = {};
+    if (val.targetRealizations && typeof val.targetRealizations === 'object') {
+      for (const [tKey, tVal] of Object.entries(val.targetRealizations)) {
+        if (!tVal || typeof tVal !== 'object') continue;
+        targetRealizations[tKey] = {
+          status:
+            tVal.status === 'tercapai' || tVal.status === 'proses' ? tVal.status : 'belum',
+          realisasi: tVal.realisasi ? String(tVal.realisasi) : '',
+          catatanPembimbing: tVal.catatanPembimbing ? String(tVal.catatanPembimbing) : '',
+        };
+      }
+    }
+    result[sid] = {
+      studentId: sid,
+      divisionIds: Array.isArray(val.divisionIds) ? [...val.divisionIds] : [],
+      teamName: val.teamName ? String(val.teamName) : '',
+      customTarget: val.customTarget ? String(val.customTarget) : '',
+      targetRealizations,
+      updatedAt: val.updatedAt ? String(val.updatedAt) : undefined,
+    };
+  }
+  return result;
+}
+
 export function cloneInternProgramConfig(
   cfg?: InternProgramConfig | null
 ): InternProgramConfig {
@@ -541,6 +577,7 @@ export function cloneInternProgramConfig(
       jadwalMateri: (d.jadwalMateri || []).map((jm) => ({ ...jm })),
       targetHasil: [...(d.targetHasil || [])],
     })),
+    studentPlacements: cloneStudentPlacements(source.studentPlacements),
   };
 }
 
@@ -601,9 +638,71 @@ export function sanitizeInternProgramConfig(
     })
     .filter((div) => div.nama.length > 0);
 
+  const finalDivisions =
+    divisions.length > 0 ? divisions : cloneInternProgramConfig(fallback).divisions;
+  const validDivIds = new Set(finalDivisions.map((d) => d.id));
+
+  const studentPlacements: Record<string, InternStudentPlacement> = {};
+  if (raw?.studentPlacements && typeof raw.studentPlacements === 'object') {
+    for (const [key, entry] of Object.entries(raw.studentPlacements)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const sid = String(entry.studentId || key).trim().slice(0, 80);
+      if (!sid) continue;
+      const divisionIds = Array.isArray(entry.divisionIds)
+        ? Array.from(
+            new Set(
+              entry.divisionIds
+                .map((id) => String(id || '').trim())
+                .filter((id) => validDivIds.has(id))
+            )
+          )
+        : [];
+      const teamName = entry.teamName ? String(entry.teamName).trim().slice(0, 80) : '';
+      const customTarget = entry.customTarget ? String(entry.customTarget).trim().slice(0, 400) : '';
+      const targetRealizations: Record<string, InternTargetRealization> = {};
+      if (entry.targetRealizations && typeof entry.targetRealizations === 'object') {
+        for (const [tKey, tVal] of Object.entries(entry.targetRealizations)) {
+          if (!tVal || typeof tVal !== 'object') continue;
+          const cleanKey = String(tKey || '').trim().slice(0, 100);
+          if (!cleanKey) continue;
+          const status: InternTargetStatus =
+            tVal.status === 'tercapai' || tVal.status === 'proses' ? tVal.status : 'belum';
+          const realisasi = tVal.realisasi ? String(tVal.realisasi).trim().slice(0, 220) : '';
+          const catatanPembimbing = tVal.catatanPembimbing
+            ? String(tVal.catatanPembimbing).trim().slice(0, 260)
+            : '';
+          if (status !== 'belum' || realisasi || catatanPembimbing) {
+            targetRealizations[cleanKey] = {
+              status,
+              ...(realisasi ? { realisasi } : {}),
+              ...(catatanPembimbing ? { catatanPembimbing } : {}),
+            };
+          }
+        }
+      }
+      if (
+        divisionIds.length > 0 ||
+        teamName ||
+        customTarget ||
+        Object.keys(targetRealizations).length > 0
+      ) {
+        studentPlacements[sid] = {
+          studentId: sid,
+          divisionIds,
+          ...(teamName ? { teamName } : {}),
+          ...(customTarget ? { customTarget } : {}),
+          ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
+          ...(entry.updatedAt ? { updatedAt: String(entry.updatedAt) } : {}),
+        };
+      }
+    }
+  }
+
   return {
-    dailySchedule: dailySchedule.length > 0 ? dailySchedule : cloneInternProgramConfig(fallback).dailySchedule,
-    divisions: divisions.length > 0 ? divisions : cloneInternProgramConfig(fallback).divisions,
+    dailySchedule:
+      dailySchedule.length > 0 ? dailySchedule : cloneInternProgramConfig(fallback).dailySchedule,
+    divisions: finalDivisions,
+    ...(Object.keys(studentPlacements).length > 0 ? { studentPlacements } : {}),
   };
 }
 
@@ -621,6 +720,73 @@ export function resolveInternProgramConfig(
     return sanitizeInternProgramConfig(cfg);
   }
   return cloneInternProgramConfig(DEFAULT_INTERN_PROGRAM_CONFIG);
+}
+
+export function getInternTargetKey(divisionId: string, targetIndex: number): string {
+  return `${divisionId}::${targetIndex}`;
+}
+
+export function getStudentPlacement(
+  program: InternProgramConfig,
+  studentId?: string
+): InternStudentPlacement {
+  if (!studentId) {
+    return { studentId: '', divisionIds: [] };
+  }
+  const existing = program.studentPlacements?.[studentId];
+  if (!existing) {
+    return { studentId, divisionIds: [] };
+  }
+  return {
+    studentId,
+    divisionIds: Array.isArray(existing.divisionIds) ? existing.divisionIds : [],
+    teamName: existing.teamName || '',
+    customTarget: existing.customTarget || '',
+    targetRealizations: existing.targetRealizations || {},
+    updatedAt: existing.updatedAt,
+  };
+}
+
+export function resolveStudentRelevantDivisions(
+  program: InternProgramConfig,
+  studentId: string | undefined,
+  logs: InternDailyLog[]
+): {
+  divisions: InternDivision[];
+  placedDivisions: InternDivision[];
+  isExplicitlyPlaced: boolean;
+  targetDaysTotal: number;
+} {
+  const placement = getStudentPlacement(program, studentId);
+  const placedSet = new Set(placement.divisionIds);
+  const placedDivisions = program.divisions.filter((d) => placedSet.has(d.id));
+  const loggedDivSet = new Set(logs.map((l) => l.divisionId).filter(Boolean) as string[]);
+
+  let divisions: InternDivision[];
+  if (placedDivisions.length > 0) {
+    const extraLogged = program.divisions.filter(
+      (d) => !placedSet.has(d.id) && loggedDivSet.has(d.id)
+    );
+    divisions = [...placedDivisions, ...extraLogged];
+  } else if (loggedDivSet.size > 0) {
+    divisions = program.divisions.filter((d) => loggedDivSet.has(d.id));
+  } else {
+    divisions = [...program.divisions];
+  }
+
+  const rawDaysSum = divisions.reduce((sum, d) => sum + (Number(d.durasiHari) || 0), 0);
+  // Standard PKL 60 days if all 3 divisions or unset; otherwise sum of placed divisions (min 1)
+  const targetDaysTotal =
+    placedDivisions.length > 0 && placedDivisions.length < program.divisions.length
+      ? Math.max(1, rawDaysSum)
+      : Math.max(60, rawDaysSum || 60);
+
+  return {
+    divisions,
+    placedDivisions,
+    isExplicitlyPlaced: placedDivisions.length > 0,
+    targetDaysTotal,
+  };
 }
 
 export interface StudentDivisionProgressItem {
@@ -646,7 +812,8 @@ export interface StudentCompetenceSummary {
 
 export function computeStudentDivisionCompetence(
   logs: InternDailyLog[],
-  program: InternProgramConfig
+  program: InternProgramConfig,
+  scopedDivisionIds?: string[]
 ): StudentCompetenceSummary {
   const completedSubbabIdsSet = new Set<string>();
   const subbabUsageCount: Record<string, number> = {};
@@ -676,10 +843,18 @@ export function computeStudentDivisionCompetence(
     }
   }
 
+  const scopedSet =
+    Array.isArray(scopedDivisionIds) && scopedDivisionIds.length > 0
+      ? new Set(scopedDivisionIds)
+      : null;
+  const targetDivisions = scopedSet
+    ? program.divisions.filter((d) => scopedSet.has(d.id))
+    : program.divisions;
+
   let totalSubbabs = 0;
   let completedSubbabsCount = 0;
 
-  const divisions: StudentDivisionProgressItem[] = program.divisions.map((division) => {
+  const divisions: StudentDivisionProgressItem[] = targetDivisions.map((division) => {
     const totalCount = division.subbabs.length;
     const completedForDiv = division.subbabs
       .filter((sb) => completedSubbabIdsSet.has(sb.id))

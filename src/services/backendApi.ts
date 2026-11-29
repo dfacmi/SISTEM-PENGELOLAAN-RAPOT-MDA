@@ -9,6 +9,7 @@ import type {
   InternDailyLog,
   InternProfile,
   InternProgramConfig,
+  InternStudentPlacement,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -695,5 +696,14 @@ export async function saveInternTrackerConfigOnServer(
       internHalamanPerJuz,
       ...(internProgramConfig ? { internProgramConfig } : {}),
     },
+  });
+}
+
+export async function saveInternPlacementsOnServer(
+  studentPlacements: Record<string, InternStudentPlacement>
+): Promise<{ data: MdaDatabase }> {
+  return apiFetch('/api/internship/placements/save', {
+    method: 'POST',
+    body: { studentPlacements },
   });
 }

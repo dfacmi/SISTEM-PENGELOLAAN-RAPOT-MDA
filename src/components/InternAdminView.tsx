@@ -32,6 +32,7 @@ import {
   InternHourlyBlocks,
   InternProfile,
   InternProgramConfig,
+  InternStudentPlacement,
   InternTrackerGroup,
   InternTrackerItem,
   InternTrackerMode,
@@ -51,6 +52,7 @@ import {
   formatMagangPeriodRange,
   formatTanggalIndonesia,
   formatTanggalShort,
+  getStudentPlacement,
   getTodayIsoDateLocal,
   getTrackerButtonLabels,
   getTrackerGroupLabel,
@@ -60,6 +62,7 @@ import {
   resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
+  resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { mergeTemplateConfig } from '../utils/theme';
 import { InternProgramEditorPanel } from './InternProgramEditorPanel';
@@ -70,6 +73,7 @@ import { TilawahDonutChart } from './TilawahDonutChart';
 interface InternAdminViewProps {
   db: MdaDatabase;
   canManageTrackerItems: boolean;
+  canManagePlacements?: boolean;
   templateConfig?: BrandingTemplateConfig;
   isBusy?: boolean;
   onSaveInternProfile: (profile: InternProfile) => Promise<boolean> | boolean;
@@ -79,18 +83,23 @@ interface InternAdminViewProps {
     halamanPerJuz?: number
   ) => Promise<boolean> | boolean;
   onSaveProgramConfig?: (programConfig: InternProgramConfig) => Promise<boolean> | boolean;
+  onSaveStudentPlacements?: (
+    studentPlacements: Record<string, InternStudentPlacement>
+  ) => Promise<boolean> | boolean;
   onOpenPrintInternReport: (studentId: string) => void;
 }
 
 export const InternAdminView: React.FC<InternAdminViewProps> = ({
   db,
   canManageTrackerItems,
+  canManagePlacements = true,
   templateConfig,
   isBusy = false,
   onSaveInternProfile,
   onSaveDailyLog,
   onSaveTrackerItems,
   onSaveProgramConfig,
+  onSaveStudentPlacements,
   onOpenPrintInternReport,
 }) => {
   const tpl = useMemo(
@@ -213,9 +222,29 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
     return (db.internDailyLogs || []).filter((l) => l.studentId === activeMatrixStudent.id);
   }, [db.internDailyLogs, activeMatrixStudent]);
 
+  const activeMatrixPlacement = useMemo(
+    () => getStudentPlacement(programConfig, activeMatrixStudent?.id),
+    [programConfig, activeMatrixStudent?.id]
+  );
+
+  const activeMatrixRelevant = useMemo(
+    () =>
+      resolveStudentRelevantDivisions(
+        programConfig,
+        activeMatrixStudent?.id,
+        activeMatrixLogs
+      ),
+    [programConfig, activeMatrixStudent?.id, activeMatrixLogs]
+  );
+
   const activeMatrixCompetence = useMemo(
-    () => computeStudentDivisionCompetence(activeMatrixLogs, programConfig),
-    [activeMatrixLogs, programConfig]
+    () =>
+      computeStudentDivisionCompetence(
+        activeMatrixLogs,
+        programConfig,
+        activeMatrixRelevant.divisions.map((d) => d.id)
+      ),
+    [activeMatrixLogs, programConfig, activeMatrixRelevant.divisions]
   );
 
   const summaryStats = useMemo(() => {
@@ -330,7 +359,11 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         : []
     );
     setModalVideoUrl(activeModalLog?.videoUrl || '');
-    setModalDivisionId(activeModalLog?.divisionId || '');
+    const defaultModalDivId =
+      activeModalLog?.divisionId ||
+      getStudentPlacement(programConfig, inspectedStudent?.id).divisionIds[0] ||
+      '';
+    setModalDivisionId(defaultModalDivId);
     setModalCompletedSubbabIds(
       Array.isArray(activeModalLog?.completedSubbabIds)
         ? activeModalLog.completedSubbabIds.filter(Boolean)
@@ -342,7 +375,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         : []
     );
     setNoteDraft(activeModalLog?.catatanPembimbing || '');
-  }, [activeModalLog, modalDate]);
+  }, [activeModalLog, modalDate, inspectedStudent?.id, programConfig]);
 
   const openStudentDetail = (studentId: string) => {
     setInspectedStudentId(studentId);
@@ -812,6 +845,27 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                               <div className="text-xs font-bold text-emerald-800 mt-0.5 tabular-nums">
                                 Income: {formatRupiah(prof?.incomeMagangRp || 0)}
                               </div>
+                              {(() => {
+                                const pl = getStudentPlacement(programConfig, st.id);
+                                if (pl.divisionIds.length === 0 && !pl.teamName) return null;
+                                const divNames = programConfig.divisions
+                                  .filter((d) => pl.divisionIds.includes(d.id))
+                                  .map((d) => d.nama);
+                                return (
+                                  <div className="text-[11px] font-semibold text-slate-600 mt-1 flex flex-wrap items-center gap-1">
+                                    {divNames.length > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-900">
+                                        {divNames.join(', ')}
+                                      </span>
+                                    )}
+                                    {pl.teamName && (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
+                                        {pl.teamName}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             <td className="py-3.5 px-3 align-top">
@@ -1092,14 +1146,25 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
               <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <div className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-emerald-700" />
-                      <span>
-                        Kontroling Kompetensi Divisi &amp; Subbab PKL — {activeMatrixStudent.nama}
+                    <div className="text-sm sm:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Layers className="w-4 h-4 text-emerald-700" />
+                        <span>
+                          Kontroling Kompetensi Divisi &amp; Subbab PKL — {activeMatrixStudent.nama}
+                        </span>
                       </span>
+                      {activeMatrixPlacement.teamName && (
+                        <span className="px-2 py-0.5 rounded-lg bg-[#0E2228] text-[#1DF27A] text-xs font-bold">
+                          {activeMatrixPlacement.teamName}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                      Akumulasi subbab bagian tugas yang telah dipraktikkan santri dari seluruh jurnal harian untuk kontroling &amp; Laporan Pertanggungjawaban (LPJ).
+                      {activeMatrixRelevant.isExplicitlyPlaced
+                        ? `Menampilkan divisi penempatan santri (${activeMatrixRelevant.placedDivisions
+                            .map((d) => d.nama)
+                            .join(', ')}) dari jurnal harian untuk bahan LPJ.`
+                        : 'Akumulasi subbab bagian tugas yang telah dipraktikkan santri dari seluruh jurnal harian untuk kontroling & Laporan Pertanggungjawaban (LPJ).'}
                     </p>
                   </div>
                   <div className="px-3.5 py-2 rounded-xl bg-[#E8FAF3] border border-emerald-200 text-xs sm:text-sm font-bold text-emerald-900 tabular-nums shrink-0">
@@ -1109,7 +1174,15 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    activeMatrixCompetence.divisions.length === 1
+                      ? 'lg:grid-cols-1'
+                      : activeMatrixCompetence.divisions.length === 2
+                        ? 'lg:grid-cols-2'
+                        : 'lg:grid-cols-3'
+                  }`}
+                >
                   {activeMatrixCompetence.divisions.map((item) => (
                     <div
                       key={item.division.id}
@@ -1171,7 +1244,10 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
       ) : subTab === 'program_config' ? (
         <InternProgramEditorPanel
           programConfig={programConfig}
+          students={db.students}
+          teachers={db.teachers}
           canManage={canManageTrackerItems}
+          canManagePlacements={canManagePlacements}
           isBusy={isBusy}
           onSaveProgramConfig={async (nextCfg) => {
             if (onSaveProgramConfig) {
@@ -1179,6 +1255,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
             }
             return false;
           }}
+          onSaveStudentPlacements={onSaveStudentPlacements}
         />
       ) : (
         /* Sub-Tab 3: Pengaturan Item Tracker Ibadah & Amal */

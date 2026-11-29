@@ -6,6 +6,8 @@ import { DEFAULT_TEMPLATE_CONFIG } from '../data/seedData';
 import {
   BrandingTemplateConfig,
   InternDailyLog,
+  InternDivision,
+  InternStudentPlacement,
   MdaDatabase,
 } from '../types/mda';
 import { formatRupiah } from '../utils/grading';
@@ -22,6 +24,8 @@ import {
   getAvailableLogMonths,
   getCurrentYearMonthLocal,
   getDaysInYearMonth,
+  getInternTargetKey,
+  getStudentPlacement,
   INTERN_HOURLY_BLOCK_DEFS,
   type MutabaahMatrixResult,
   normalizeExternalMediaUrl,
@@ -29,10 +33,10 @@ import {
   resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
+  resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
 import { MdaLogo } from './MdaLogo';
-import { TilawahDonutChart } from './TilawahDonutChart';
 
 const A4_WIDTH_PX = 794;
 const A4_HEIGHT_PX = 1123;
@@ -187,11 +191,46 @@ function estimateTwoColJournalRowHeightPx(log: InternDailyLog): number {
   );
 }
 
+function estimateLpjDivisionHeightPx(
+  div: InternDivision,
+  placement: InternStudentPlacement,
+  isFirstLpjDivision: boolean
+): number {
+  let h = 62; // Division header + padding
+  if (div.pembagianTim || div.catatanSop) h += 24;
+  if (isFirstLpjDivision && placement.customTarget) {
+    h += Math.max(1, Math.ceil(placement.customTarget.length / 85)) * 13 + 22;
+  }
+  if (div.subbabs.length > 0) {
+    h += 38; // Table header
+    for (const sb of div.subbabs) {
+      const descLen = (sb.tugasUtama || '').length;
+      const lines = Math.max(1, Math.ceil(descLen / 56));
+      h += Math.max(19, lines * 12 + 8);
+    }
+  }
+  if (div.targetHasil.length > 0) {
+    h += 42; // Target table header
+    div.targetHasil.forEach((t, tIdx) => {
+      const real = placement.targetRealizations?.[getInternTargetKey(div.id, tIdx)];
+      const realText = [real?.realisasi, real?.catatanPembimbing].filter(Boolean).join(' ');
+      const lines = Math.max(
+        Math.ceil(t.length / 44),
+        Math.ceil(realText.length / 40),
+        1
+      );
+      h += Math.max(21, lines * 12 + 9);
+    });
+  }
+  return h + 16;
+}
+
 interface InternPageSpec {
-  type: 'summary' | 'journal';
+  type: 'summary' | 'lpj_division' | 'journal';
   logs: InternDailyLog[];
+  lpjDivisions?: InternDivision[];
+  isFirstLpjPage?: boolean;
   showOverflowSecondMatrix?: boolean;
-  showProgramRecap?: boolean;
   showSignature: boolean;
 }
 
@@ -199,105 +238,132 @@ function buildInternPdfPages(
   logs: InternDailyLog[],
   itemsCount: number,
   hasSecondMatrixBlock: boolean,
-  divisionsCount = 0
+  relevantDivisions: InternDivision[],
+  placement: InternStudentPlacement
 ): InternPageSpec[] {
-  const hasProgramRecap = divisionsCount > 0;
-  const singleMatrixPage1WithSigPossible =
-    logs.length === 0 && !hasSecondMatrixBlock && !hasProgramRecap && itemsCount <= 12;
+  const secondMatrixNeedsPage2 = hasSecondMatrixBlock && itemsCount > 7;
+  const pageBudget = 870;
+  const signatureNeededPx = 175;
+  const secondMatrixReservePx = secondMatrixNeedsPage2 ? itemsCount * 21 + 68 : 0;
 
-  if (logs.length === 0 && !hasSecondMatrixBlock && !hasProgramRecap) {
-    return [
-      {
-        type: 'summary',
-        logs: [],
-        showOverflowSecondMatrix: false,
-        showProgramRecap: false,
-        showSignature: singleMatrixPage1WithSigPossible,
-      },
-      ...(singleMatrixPage1WithSigPossible
-        ? []
-        : [
-            {
-              type: 'journal' as const,
-              logs: [],
-              showOverflowSecondMatrix: false,
-              showProgramRecap: false,
-              showSignature: true,
-            },
-          ]),
-    ];
-  }
-
-  const secondMatrixNeedsPage2 = hasSecondMatrixBlock && itemsCount > 10;
   const pages: InternPageSpec[] = [
     {
       type: 'summary',
       logs: [],
       showOverflowSecondMatrix: false,
-      showProgramRecap: false,
       showSignature: false,
     },
   ];
 
-  const journalPageBudget = 875;
-  const signatureNeededPx = 175;
-  const secondMatrixReservePx = secondMatrixNeedsPage2 ? itemsCount * 22 + 70 : 0;
-  const programRecapReservePx = hasProgramRecap
-    ? Math.min(265, 62 + Math.ceil(divisionsCount / 3) * 165)
-    : 0;
+  let placedSecondMatrix = !secondMatrixNeedsPage2;
 
-  let currentBudget = journalPageBudget - secondMatrixReservePx - programRecapReservePx;
-  let currentLogs: InternDailyLog[] = [];
-  let usedPx = 0;
-  let firstJournalPage = true;
+  // Paginate LPJ Division pages (Subbab frequency + Target Hasil Realizations)
+  if (relevantDivisions.length > 0) {
+    let currentLpjDivs: InternDivision[] = [];
+    let currentBudget = placedSecondMatrix ? pageBudget : pageBudget - secondMatrixReservePx;
+    let usedPx = 0;
+    let isFirstPage = true;
 
+    for (let dIdx = 0; dIdx < relevantDivisions.length; dIdx++) {
+      const div = relevantDivisions[dIdx];
+      const divH = Math.min(pageBudget - 20, estimateLpjDivisionHeightPx(div, placement, dIdx === 0));
+
+      if (currentLpjDivs.length > 0 && usedPx + divH > currentBudget) {
+        pages.push({
+          type: 'lpj_division',
+          logs: [],
+          lpjDivisions: currentLpjDivs,
+          isFirstLpjPage: isFirstPage,
+          showOverflowSecondMatrix: !placedSecondMatrix,
+          showSignature: false,
+        });
+        placedSecondMatrix = true;
+        isFirstPage = false;
+        currentLpjDivs = [div];
+        currentBudget = pageBudget;
+        usedPx = divH;
+      } else if (currentLpjDivs.length === 0 && !placedSecondMatrix && usedPx + divH > currentBudget) {
+        // Overflow matrix fills page 2; start LPJ division cleanly on page 3
+        pages.push({
+          type: 'lpj_division',
+          logs: [],
+          lpjDivisions: [],
+          isFirstLpjPage: false,
+          showOverflowSecondMatrix: true,
+          showSignature: false,
+        });
+        placedSecondMatrix = true;
+        currentLpjDivs = [div];
+        currentBudget = pageBudget;
+        usedPx = divH;
+      } else {
+        currentLpjDivs.push(div);
+        usedPx += divH;
+      }
+    }
+
+    if (currentLpjDivs.length > 0) {
+      const canPutSignatureHere = logs.length === 0 && usedPx + signatureNeededPx <= currentBudget;
+      pages.push({
+        type: 'lpj_division',
+        logs: [],
+        lpjDivisions: currentLpjDivs,
+        isFirstLpjPage: isFirstPage,
+        showOverflowSecondMatrix: !placedSecondMatrix,
+        showSignature: canPutSignatureHere,
+      });
+      placedSecondMatrix = true;
+      if (logs.length === 0 && !canPutSignatureHere) {
+        pages.push({
+          type: 'journal',
+          logs: [],
+          showOverflowSecondMatrix: false,
+          showSignature: true,
+        });
+      }
+    }
+  }
+
+  // Paginate Daily Journal rows
   if (logs.length === 0) {
-    const fitsSigOnPage2 = secondMatrixReservePx + programRecapReservePx + signatureNeededPx <= journalPageBudget;
-    pages.push({
-      type: 'journal',
-      logs: [],
-      showOverflowSecondMatrix: secondMatrixNeedsPage2,
-      showProgramRecap: hasProgramRecap,
-      showSignature: fitsSigOnPage2,
-    });
-    if (!fitsSigOnPage2) {
+    if (relevantDivisions.length === 0) {
       pages.push({
         type: 'journal',
         logs: [],
-        showOverflowSecondMatrix: false,
-        showProgramRecap: false,
+        showOverflowSecondMatrix: !placedSecondMatrix,
         showSignature: true,
       });
     }
     return pages;
   }
 
+  let currentBudget = placedSecondMatrix ? pageBudget : pageBudget - secondMatrixReservePx;
+  let currentLogs: InternDailyLog[] = [];
+  let usedPx = 0;
+
   for (const log of logs) {
-    const rowH = Math.min(journalPageBudget - 25, estimateTwoColJournalRowHeightPx(log));
+    const rowH = Math.min(pageBudget - 25, estimateTwoColJournalRowHeightPx(log));
     if (currentLogs.length > 0 && usedPx + rowH > currentBudget) {
       pages.push({
         type: 'journal',
         logs: currentLogs,
-        showOverflowSecondMatrix: firstJournalPage && secondMatrixNeedsPage2,
-        showProgramRecap: firstJournalPage && hasProgramRecap,
+        showOverflowSecondMatrix: !placedSecondMatrix,
         showSignature: false,
       });
-      firstJournalPage = false;
+      placedSecondMatrix = true;
       currentLogs = [log];
-      currentBudget = journalPageBudget;
+      currentBudget = pageBudget;
       usedPx = rowH;
-    } else if (currentLogs.length === 0 && usedPx + rowH > currentBudget && firstJournalPage) {
-      // First journal page was tightly filled by overflow matrix + program recap; place logs on next page
+    } else if (currentLogs.length === 0 && !placedSecondMatrix && usedPx + rowH > currentBudget) {
       pages.push({
         type: 'journal',
         logs: [],
-        showOverflowSecondMatrix: secondMatrixNeedsPage2,
-        showProgramRecap: hasProgramRecap,
+        showOverflowSecondMatrix: true,
         showSignature: false,
       });
-      firstJournalPage = false;
+      placedSecondMatrix = true;
       currentLogs = [log];
-      currentBudget = journalPageBudget;
+      currentBudget = pageBudget;
       usedPx = rowH;
     } else {
       currentLogs.push(log);
@@ -310,16 +376,15 @@ function buildInternPdfPages(
     pages.push({
       type: 'journal',
       logs: currentLogs,
-      showOverflowSecondMatrix: firstJournalPage && secondMatrixNeedsPage2,
-      showProgramRecap: firstJournalPage && hasProgramRecap,
+      showOverflowSecondMatrix: !placedSecondMatrix,
       showSignature: fitsSignature,
     });
+    placedSecondMatrix = true;
     if (!fitsSignature) {
       pages.push({
         type: 'journal',
         logs: [],
         showOverflowSecondMatrix: false,
-        showProgramRecap: false,
         showSignature: true,
       });
     }
@@ -327,6 +392,61 @@ function buildInternPdfPages(
 
   return pages;
 }
+
+const MiniLpjDonutCard: React.FC<{
+  title: string;
+  pct: number;
+  primaryText: string;
+  secondaryText: string;
+  accentColor: string;
+  darkColor: string;
+}> = ({ title, pct, primaryText, secondaryText, accentColor, darkColor }) => {
+  const safePct = Math.max(0, Math.min(100, Math.round(pct)));
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  const dashOffset = c - (safePct / 100) * c;
+
+  return (
+    <div className="bg-white/95 border border-[#728C81] rounded-xl p-2 flex flex-col items-center text-center justify-between gap-1">
+      <div className="text-[8.5px] font-bold uppercase tracking-wide text-slate-700 leading-tight">
+        {title}
+      </div>
+      <div className="relative w-[54px] h-[54px] shrink-0">
+        <svg viewBox="0 0 60 60" className="w-full h-full -rotate-90">
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth="7"
+          />
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            stroke={accentColor}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={dashOffset}
+          />
+        </svg>
+        <div
+          className="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold tabular-nums"
+          style={{ color: darkColor }}
+        >
+          {safePct}%
+        </div>
+      </div>
+      <div className="leading-tight">
+        <div className="text-[9.5px] font-bold text-slate-950 tabular-nums">{primaryText}</div>
+        <div className="text-[8px] text-slate-500 tabular-nums">{secondaryText}</div>
+      </div>
+    </div>
+  );
+};
 
 const MatrixBlockTable: React.FC<{
   matrix: MutabaahMatrixResult;
@@ -340,13 +460,13 @@ const MatrixBlockTable: React.FC<{
       <tr className="text-white" style={{ backgroundColor: darkPill }}>
         <th
           rowSpan={2}
-          className="border border-slate-500 px-1 py-1 text-center font-bold w-[26px]"
+          className="border border-slate-500 px-1 py-1 text-center font-bold w-[24px]"
         >
           No
         </th>
         <th
           rowSpan={2}
-          className="border border-slate-500 px-2 py-1 text-left font-bold w-[235px]"
+          className="border border-slate-500 px-2 py-1 text-left font-bold w-[215px]"
         >
           Kegiatan Ibadah &amp; Amal
         </th>
@@ -358,9 +478,9 @@ const MatrixBlockTable: React.FC<{
         </th>
         <th
           rowSpan={2}
-          className="border border-slate-500 px-1.5 py-1 text-center font-bold w-[42px]"
+          className="border border-slate-500 px-1 py-1 text-center font-bold w-[58px]"
         >
-          Total
+          Total (%)
         </th>
       </tr>
       <tr className="bg-[#163842] text-white">
@@ -380,37 +500,42 @@ const MatrixBlockTable: React.FC<{
       </tr>
     </thead>
     <tbody>
-      {matrix.rows.map((row, idx) => (
-        <tr key={row.item.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/80'}>
-          <td className="border border-slate-300 px-1 py-1 text-center font-bold text-slate-600 tabular-nums">
-            {row.no}
-          </td>
-          <td className="border border-slate-300 px-2 py-1 font-semibold text-slate-900 whitespace-normal leading-tight">
-            {row.item.label}
-          </td>
-          {row.cells.map((cell, cIdx) => {
-            const dNum = matrix.dayNumbers[cIdx];
-            return (
-              <td
-                key={`${row.item.id}-${dNum}`}
-                className={`border border-slate-300 py-1 px-0 text-center font-bold tabular-nums ${
-                  cell === 'yes'
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : cell === 'no'
-                      ? 'bg-rose-50 text-rose-600'
-                      : 'text-slate-300'
-                }`}
-              >
-                {cell === 'yes' ? '✓' : cell === 'no' ? '✗' : '-'}
-              </td>
-            );
-          })}
-          <td className="border border-slate-300 px-1 py-1 text-center font-bold tabular-nums bg-slate-50 text-slate-900">
-            <span className="text-emerald-700">{row.yesCount}</span>
-            <span className="text-slate-400 font-normal">/{row.answeredCount}</span>
-          </td>
-        </tr>
-      ))}
+      {matrix.rows.map((row, idx) => {
+        const rowPct =
+          row.answeredCount > 0 ? Math.round((row.yesCount / row.answeredCount) * 100) : 0;
+        return (
+          <tr key={row.item.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/80'}>
+            <td className="border border-slate-300 px-1 py-1 text-center font-bold text-slate-600 tabular-nums">
+              {row.no}
+            </td>
+            <td className="border border-slate-300 px-2 py-1 font-semibold text-slate-900 whitespace-normal leading-tight">
+              {row.item.label}
+            </td>
+            {row.cells.map((cell, cIdx) => {
+              const dNum = matrix.dayNumbers[cIdx];
+              return (
+                <td
+                  key={`${row.item.id}-${dNum}`}
+                  className={`border border-slate-300 py-1 px-0 text-center font-bold tabular-nums ${
+                    cell === 'yes'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : cell === 'no'
+                        ? 'bg-rose-50 text-rose-600'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {cell === 'yes' ? '✓' : cell === 'no' ? '✗' : '-'}
+                </td>
+              );
+            })}
+            <td className="border border-slate-300 px-1 py-1 text-center font-bold tabular-nums bg-slate-50 text-slate-900 whitespace-nowrap">
+              <span className="text-emerald-700">{row.yesCount}</span>
+              <span className="text-slate-400 font-normal">/{row.answeredCount}</span>
+              <span className="text-[8px] text-slate-600 ml-0.5">({rowPct}%)</span>
+            </td>
+          </tr>
+        );
+      })}
     </tbody>
   </table>
 );
@@ -513,6 +638,16 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
   const halamanPerJuz = useMemo(() => resolveInternHalamanPerJuz(tpl), [tpl]);
 
+  const studentPlacement = useMemo(
+    () => getStudentPlacement(programConfig, student?.id),
+    [programConfig, student?.id]
+  );
+
+  const relevantDivInfo = useMemo(
+    () => resolveStudentRelevantDivisions(programConfig, student?.id, studentLogs),
+    [programConfig, student?.id, studentLogs]
+  );
+
   const stats = useMemo(
     () => computeInternTrackerStats(studentLogs, trackerItems),
     [studentLogs, trackerItems]
@@ -522,8 +657,13 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
     [studentLogs, halamanPerJuz]
   );
   const competenceSummary = useMemo(
-    () => computeStudentDivisionCompetence(studentLogs, programConfig),
-    [studentLogs, programConfig]
+    () =>
+      computeStudentDivisionCompetence(
+        studentLogs,
+        programConfig,
+        relevantDivInfo.divisions.map((d) => d.id)
+      ),
+    [studentLogs, programConfig, relevantDivInfo.divisions]
   );
   const subbabNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -544,7 +684,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
     [studentLogs, trackerItems, selectedMatrixMonth]
   );
   const showSecondHalfBlock = matrixFirstHalf.hasSecondHalfLogs;
-  const secondHalfOnPage1 = showSecondHalfBlock && trackerItems.length <= 10;
+  const secondHalfOnPage1 = showSecondHalfBlock && trackerItems.length <= 7;
 
   const activePeriod = useMemo(
     () => db.periods.find((p) => p.isActive) || db.periods[db.periods.length - 1],
@@ -557,9 +697,16 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
         studentLogs,
         trackerItems.length,
         showSecondHalfBlock,
-        programConfig.divisions.length
+        relevantDivInfo.divisions,
+        studentPlacement
       ),
-    [studentLogs, trackerItems.length, showSecondHalfBlock, programConfig.divisions.length]
+    [
+      studentLogs,
+      trackerItems.length,
+      showSecondHalfBlock,
+      relevantDivInfo.divisions,
+      studentPlacement,
+    ]
   );
 
   if (!student) {
@@ -716,7 +863,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
       }
 
       const safeName = student.nama.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
-      pdf.save(`Laporan_Magang_Ibadah_${safeName || student.nisnMda}.pdf`);
+      pdf.save(`LPJ_Magang_Ibadah_${safeName || student.nisnMda}.pdf`);
       setExportProgress(null);
     } catch (err: any) {
       setExportProgress(null);
@@ -805,7 +952,22 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
 
   const daysInSelectedMonth = getDaysInYearMonth(selectedMatrixMonth);
-  const activeRatioPct = Math.min(100, Math.round((stats.totalDays / 30) * 100));
+  const activeRatioPct = Math.min(
+    100,
+    Math.round((stats.totalDays / Math.max(1, relevantDivInfo.targetDaysTotal)) * 100)
+  );
+  const totalTrackerYes = stats.sholatYesTotal + stats.otherYesTotal;
+  const totalTrackerAnswered = stats.sholatAnsweredTotal + stats.otherAnsweredTotal;
+  const trackerCompliancePct =
+    totalTrackerAnswered > 0 ? Math.round((totalTrackerYes / totalTrackerAnswered) * 100) : 0;
+  const placedDivisionsSummaryText =
+    relevantDivInfo.placedDivisions.length > 0
+      ? relevantDivInfo.placedDivisions
+          .map((d) => `${d.nama} (${d.durasiHari} Hr)`)
+          .join(', ')
+      : relevantDivInfo.divisions.length > 0
+        ? relevantDivInfo.divisions.map((d) => d.nama).join(', ')
+        : '-';
 
   return (
     <div
@@ -827,7 +989,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
             <div className="min-w-0 hidden sm:block">
               <div className="text-xs font-bold truncate">{student.nama}</div>
               <div className="text-[11px] text-slate-300 truncate">
-                Laporan Magang &amp; Mutabaah Ibadah · {pages.length} Halaman A4 (Font Arial)
+                LPJ Magang &amp; Mutabaah Ibadah · {pages.length} Halaman A4 (Font Arial)
               </div>
             </div>
           </div>
@@ -941,8 +1103,8 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           <div className="text-[10px] font-bold uppercase tracking-wide text-sky-700">
                             {tpl.namaLembaga} · {tpl.namaPesantren}
                           </div>
-                          <div className="text-[14px] font-bold text-slate-950 mt-0.5 uppercase">
-                            LAPORAN KEGIATAN MAGANG &amp; MUTABAAH IBADAH
+                          <div className="text-[13.5px] font-bold text-slate-950 mt-0.5 uppercase">
+                            LAPORAN PERTANGGUNGJAWABAN (LPJ) MAGANG &amp; MUTABAAH IBADAH
                           </div>
                           <div className="text-[9.5px] text-slate-600">
                             Alamat: {tpl.alamat}
@@ -960,47 +1122,53 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                       </div>
                     </div>
 
-                    {/* ================= PAGE 1: RINGKASAN EKSEKUTIF & MATRIKS ================= */}
+                    {/* ================= PAGE 1: RINGKASAN EKSEKUTIF LPJ & MATRIKS ================= */}
                     {page.type === 'summary' && (
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {/* Pill Judul Seksi 1 */}
                         <div className="flex items-center justify-between gap-2">
                           <div
-                            className="inline-block text-slate-950 font-bold text-[10.5px] px-3.5 py-1 rounded-full tracking-wide"
+                            className="inline-block text-slate-950 font-bold text-[10px] px-3.5 py-1 rounded-full tracking-wide"
                             style={{ backgroundColor: theme.sectionSky }}
                           >
-                            PROFIL &amp; CAPAIAN MAGANG
+                            IDENTITAS, PENEMPATAN &amp; JADWAL KERJA HARIAN
                           </div>
                           <div className="text-[10px] font-bold text-slate-600 tabular-nums">
-                            {stats.totalDays} Hari Log Tercatat
+                            {stats.totalDays} / {relevantDivInfo.targetDaysTotal} Hari PKL Tercatat
                           </div>
                         </div>
 
-                        {/* Kartu Profil Magang 2 Kolom */}
-                        <div className="bg-white/95 border border-[#728C81] rounded-xl p-3 text-[10.5px] shadow-xs">
-                          <div className="grid grid-cols-2 gap-4">
+                        {/* Kartu Identitas & Penempatan 2 Kolom + Ringkasan Jadwal Kerja */}
+                        <div className="bg-white/95 border border-[#728C81] rounded-xl p-2.5 text-[10px] shadow-xs space-y-2">
+                          <div className="grid grid-cols-2 gap-3.5">
                             <table className="w-full">
                               <tbody>
                                 <tr>
-                                  <td className="py-0.5 text-slate-500 w-28">Nama Santri</td>
+                                  <td className="py-0.5 text-slate-500 w-24">Nama Santri</td>
                                   <td className="py-0.5 font-bold text-slate-950">
                                     : {student.nama}
                                   </td>
                                 </tr>
                                 <tr>
-                                  <td className="py-0.5 text-slate-500">ID Santri MDA</td>
+                                  <td className="py-0.5 text-slate-500">ID / Kelas</td>
                                   <td className="py-0.5 font-bold tabular-nums">
-                                    : {student.nisnMda}
+                                    : {student.nisnMda} · {student.kelas}
                                   </td>
                                 </tr>
                                 <tr>
-                                  <td className="py-0.5 text-slate-500">Kelas / Program</td>
-                                  <td className="py-0.5">: {student.kelas}</td>
+                                  <td className="py-0.5 text-slate-500">Divisi PKL</td>
+                                  <td className="py-0.5 font-bold text-emerald-900 leading-snug">
+                                    : {placedDivisionsSummaryText}
+                                  </td>
                                 </tr>
                                 <tr>
-                                  <td className="py-0.5 text-slate-500">Pembimbing</td>
+                                  <td className="py-0.5 text-slate-500">Tim / Pembimbing</td>
                                   <td className="py-0.5 font-semibold">
-                                    : {profile?.pembimbingNama || student.waliKelasNama || '-'}
+                                    :{' '}
+                                    {studentPlacement.teamName
+                                      ? `${studentPlacement.teamName} · `
+                                      : ''}
+                                    {profile?.pembimbingNama || student.waliKelasNama || '-'}
                                   </td>
                                 </tr>
                               </tbody>
@@ -1009,7 +1177,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                             <table className="w-full">
                               <tbody>
                                 <tr>
-                                  <td className="py-0.5 text-slate-500 w-28">Tempat Magang</td>
+                                  <td className="py-0.5 text-slate-500 w-24">Tempat Magang</td>
                                   <td className="py-0.5 font-bold text-slate-950">
                                     : {profile?.tempatMagang || '-'}
                                   </td>
@@ -1020,7 +1188,9 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                 </tr>
                                 <tr>
                                   <td className="py-0.5 text-slate-500">Kompetensi</td>
-                                  <td className="py-0.5">: {profile?.kompetensiMagang || '-'}</td>
+                                  <td className="py-0.5 leading-snug">
+                                    : {studentPlacement.customTarget || profile?.kompetensiMagang || '-'}
+                                  </td>
                                 </tr>
                                 <tr>
                                   <td className="py-0.5 text-slate-500">Income Magang</td>
@@ -1031,77 +1201,64 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                               </tbody>
                             </table>
                           </div>
+
+                          {programConfig.dailySchedule.length > 0 && (
+                            <div className="pt-1.5 border-t border-slate-200/90 text-[8.5px] leading-snug text-slate-700">
+                              <span className="font-bold text-slate-900">
+                                Jadwal Kerja Harian:{' '}
+                              </span>
+                              {programConfig.dailySchedule
+                                .map((slot) => `${slot.waktu} ${slot.kegiatan}`)
+                                .join(' · ')}
+                            </div>
+                          )}
                         </div>
 
-                        {/* Kartu Capaian Visual: Bar Progres Emerald (Kiri) + Donut Tilawah 30 Juz (Kanan) */}
-                        <div className="grid grid-cols-12 gap-3 items-stretch">
-                          <div className="col-span-7 bg-white/95 border border-[#728C81] rounded-xl p-3 flex flex-col justify-between gap-2">
-                            <div className="text-[10px] font-bold text-slate-800 uppercase tracking-wide">
-                              Ringkasan Capaian Ibadah &amp; Jurnal
-                            </div>
-                            <div className="space-y-2">
-                              {[
-                                {
-                                  label: 'Sholat Berjamaah',
-                                  pct: stats.sholatPct,
-                                  pill: `${stats.sholatPct}%`,
-                                },
-                                {
-                                  label: 'Amal Kebersihan & Tambahan',
-                                  pct: stats.otherPct,
-                                  pill: `${stats.otherPct}%`,
-                                },
-                                {
-                                  label: 'Keaktifan Jurnal Magang',
-                                  pct: activeRatioPct,
-                                  pill: `${stats.totalDays} Hr`,
-                                },
-                              ].map((bar) => (
-                                <div key={bar.label} className="flex items-center gap-2">
-                                  <div className="relative flex-1 h-7 bg-slate-50 rounded-full border border-emerald-300 overflow-hidden flex items-center">
-                                    <div
-                                      className="h-full rounded-full"
-                                      style={{
-                                        width: `${Math.max(4, bar.pct)}%`,
-                                        backgroundColor: theme.barTrack,
-                                      }}
-                                    />
-                                    <span className="absolute left-3 text-[10px] font-bold text-slate-900">
-                                      {bar.label}
-                                    </span>
-                                  </div>
-                                  <div
-                                    className="w-16 h-7 text-white rounded-full flex items-center justify-center text-[10px] font-bold tabular-nums shrink-0"
-                                    style={{ backgroundColor: theme.darkPill }}
-                                  >
-                                    {bar.pill}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="col-span-5 flex items-stretch">
-                            <div className="w-full flex">
-                              <TilawahDonutChart
-                                compact
-                                summary={tilawahProgress}
-                                accentColor={theme.barFill}
-                                title="Capaian Tilawah (Target 30 Juz)"
-                              />
-                            </div>
-                          </div>
+                        {/* 4 Diagram Lingkaran (Donut Chart SVG) KPI Utama LPJ */}
+                        <div className="grid grid-cols-4 gap-2">
+                          <MiniLpjDonutCard
+                            title="Tilawah Al-Qur'an"
+                            pct={tilawahProgress.pct}
+                            primaryText={`${tilawahProgress.totalJuz.toLocaleString('id-ID')} / 30 Juz`}
+                            secondaryText={`${tilawahProgress.totalHalaman.toLocaleString('id-ID')} / ${tilawahProgress.targetHalaman} Hal`}
+                            accentColor={theme.barFill}
+                            darkColor={theme.darkPill}
+                          />
+                          <MiniLpjDonutCard
+                            title="Hari Aktif PKL"
+                            pct={activeRatioPct}
+                            primaryText={`${stats.totalDays} / ${relevantDivInfo.targetDaysTotal} Hari`}
+                            secondaryText={`Jadwal patuh: ${competenceSummary.logsWithScheduleCount} hr`}
+                            accentColor="#059669"
+                            darkColor={theme.darkPill}
+                          />
+                          <MiniLpjDonutCard
+                            title="Subbab Tugas Divisi"
+                            pct={competenceSummary.overallPct}
+                            primaryText={`${competenceSummary.completedSubbabsCount} / ${competenceSummary.totalSubbabs} Subbab`}
+                            secondaryText={`${relevantDivInfo.divisions.length} divisi aktif`}
+                            accentColor="#0284c7"
+                            darkColor={theme.darkPill}
+                          />
+                          <MiniLpjDonutCard
+                            title="Kepatuhan Mutabaah"
+                            pct={trackerCompliancePct}
+                            primaryText={`${totalTrackerYes} / ${totalTrackerAnswered} Cek`}
+                            secondaryText={`Sholat ${stats.sholatPct}% · Amal ${stats.otherPct}%`}
+                            accentColor="#0d9488"
+                            darkColor={theme.darkPill}
+                          />
                         </div>
 
                         {/* Pill Judul Seksi 2: Matriks Mutabaah */}
                         <div className="flex items-center justify-between gap-2 pt-0.5">
                           <div
-                            className="inline-block text-slate-950 font-bold text-[10.5px] px-3.5 py-1 rounded-full tracking-wide"
+                            className="inline-block text-slate-950 font-bold text-[10px] px-3.5 py-1 rounded-full tracking-wide"
                             style={{ backgroundColor: theme.sectionSky }}
                           >
                             MATRIKS MUTABAAH IBADAH
                           </div>
-                          <div className="text-[10px] font-bold text-slate-700">
+                          <div className="text-[9.5px] font-bold text-slate-700">
                             Periode: {matrixFirstHalf.monthLabel} ·{' '}
                             <span className="text-emerald-700">✓ Terpenuhi</span> /{' '}
                             <span className="text-rose-600">✗ Tidak</span>
@@ -1130,13 +1287,13 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                       </div>
                     )}
 
-                    {/* ================= PAGE 2+: RINCIAN JURNAL 2 KOLOM LEGA ================= */}
-                    {page.type === 'journal' && (
+                    {/* ================= HALAMAN LPJ DIVISI, SUBBAB & TARGET HASIL ================= */}
+                    {page.type === 'lpj_division' && (
                       <div className="space-y-3">
                         {page.showOverflowSecondMatrix && (
                           <div className="space-y-1.5">
                             <div
-                              className="inline-block text-slate-950 font-bold text-[10.5px] px-3.5 py-1 rounded-full tracking-wide"
+                              className="inline-block text-slate-950 font-bold text-[10px] px-3.5 py-1 rounded-full tracking-wide"
                               style={{ backgroundColor: theme.sectionSky }}
                             >
                               LANJUTAN MATRIKS MUTABAAH IBADAH (TGL 16–{daysInSelectedMonth})
@@ -1150,63 +1307,236 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           </div>
                         )}
 
-                        {page.showProgramRecap && competenceSummary.divisions.length > 0 && (
-                          <div className="space-y-1.5">
+                        {(page.lpjDivisions || []).length > 0 && (
+                          <div className="space-y-2.5">
                             <div className="flex items-center justify-between gap-2">
                               <div
-                                className="inline-block text-slate-950 font-bold text-[10px] px-3 py-1 rounded-full tracking-wide"
+                                className="inline-block text-slate-950 font-bold text-[10px] px-3.5 py-1 rounded-full tracking-wide"
                                 style={{ backgroundColor: theme.sectionSky }}
                               >
-                                REKAP KETERCAPAIAN DIVISI, SUBBAB &amp; TARGET HASIL PKL (LPJ)
+                                LAPORAN PERTANGGUNGJAWABAN (LPJ) DIVISI, SUBBAB &amp; TARGET HASIL
                               </div>
                               <div className="text-[9.5px] font-bold text-emerald-900 tabular-nums">
                                 Total: {competenceSummary.completedSubbabsCount} /{' '}
-                                {competenceSummary.totalSubbabs} Subbab (
-                                {competenceSummary.overallPct}%) · Jadwal:{' '}
-                                {competenceSummary.logsWithScheduleCount} hari
+                                {competenceSummary.totalSubbabs} Subbab ({competenceSummary.overallPct}
+                                %)
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-3 gap-2">
-                              {competenceSummary.divisions.map((item) => (
+                            {page.isFirstLpjPage && studentPlacement.customTarget && (
+                              <div className="px-3 py-2 rounded-lg bg-[#E8FAF3] border border-emerald-300 text-[9.5px] text-emerald-950 leading-snug">
+                                <span className="font-bold text-emerald-900">
+                                  Target Khusus Santri:{' '}
+                                </span>
+                                {studentPlacement.customTarget}
+                              </div>
+                            )}
+
+                            {(page.lpjDivisions || []).map((div) => {
+                              const compItem = competenceSummary.divisions.find(
+                                (item) => item.division.id === div.id
+                              );
+                              const compCount = compItem?.completedCount || 0;
+                              const totalCount = compItem?.totalCount || div.subbabs.length;
+                              const compPct = compItem?.pct || 0;
+                              const divLogsCount = compItem?.logsCount || 0;
+
+                              return (
                                 <div
-                                  key={`pdf-div-${item.division.id}`}
-                                  className="bg-white/95 border border-[#728C81] rounded-lg p-2 space-y-1 text-[8.5px]"
+                                  key={`lpj-div-${div.id}`}
+                                  className="bg-white/95 border border-[#728C81] rounded-xl p-2.5 space-y-2"
                                 >
-                                  <div className="flex items-start justify-between gap-1">
-                                    <div className="font-bold text-slate-950 leading-tight">
-                                      {item.division.nama}
+                                  <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-1.5">
+                                    <div>
+                                      <div className="text-[11px] font-bold text-slate-950">
+                                        {div.nama}
+                                      </div>
+                                      <div className="text-[8.5px] text-slate-600 tabular-nums">
+                                        Durasi Standar: {div.durasiHari} Hari
+                                        {div.periodeLabel ? ` · ${div.periodeLabel}` : ''} ·{' '}
+                                        {divLogsCount} hari jurnal tercatat di divisi ini
+                                      </div>
                                     </div>
                                     <span
-                                      className="px-1.5 py-0.5 rounded text-white font-bold tabular-nums shrink-0"
+                                      className="px-2 py-0.5 rounded-md text-white text-[9px] font-bold tabular-nums shrink-0"
                                       style={{ backgroundColor: theme.darkPill }}
                                     >
-                                      {item.completedCount}/{item.totalCount}
+                                      {compCount}/{totalCount} Subbab ({compPct}%)
                                     </span>
                                   </div>
-                                  <div className="text-[8px] text-slate-500 tabular-nums">
-                                    {item.division.durasiHari} Hr ·{' '}
-                                    {item.division.periodeLabel || 'PKL'}
-                                  </div>
-                                  <div className="text-[8px] leading-tight text-slate-700">
-                                    <span className="font-bold text-emerald-800">Subbab: </span>
-                                    {item.completedSubbabIds.length > 0
-                                      ? item.completedSubbabIds
-                                          .map((sid) => `✓ ${subbabNameById.get(sid) || sid}`)
-                                          .join(', ')
-                                      : 'Belum tercatat'}
-                                  </div>
-                                  {item.division.targetHasil.length > 0 && (
-                                    <div className="text-[7.5px] leading-tight text-slate-600 border-t border-slate-200 pt-1">
-                                      <span className="font-bold text-slate-800">Target: </span>
-                                      {item.division.targetHasil.slice(0, 2).join('; ')}
-                                      {item.division.targetHasil.length > 2
-                                        ? ` (+${item.division.targetHasil.length - 2} target)`
-                                        : ''}
+
+                                  {(div.pembagianTim || div.catatanSop) && (
+                                    <div className="text-[8px] text-slate-700 bg-slate-50 rounded px-2 py-1 border border-slate-200 leading-snug">
+                                      {div.pembagianTim && (
+                                        <div>
+                                          <strong className="text-slate-900">Pembagian Tim:</strong>{' '}
+                                          {div.pembagianTim}
+                                        </div>
+                                      )}
+                                      {div.catatanSop && (
+                                        <div>
+                                          <strong className="text-amber-900">SOP / K3:</strong>{' '}
+                                          {div.catatanSop}
+                                        </div>
+                                      )}
                                     </div>
                                   )}
+
+                                  {div.subbabs.length > 0 && (
+                                    <table className="w-full border-collapse text-[8.5px] bg-white">
+                                      <thead>
+                                        <tr
+                                          className="text-white text-left"
+                                          style={{ backgroundColor: theme.darkPill }}
+                                        >
+                                          <th className="border border-slate-500 px-1.5 py-1 text-center w-[24px]">
+                                            No
+                                          </th>
+                                          <th className="border border-slate-500 px-2 py-1 w-[32%]">
+                                            Subbab Pekerjaan
+                                          </th>
+                                          <th className="border border-slate-500 px-2 py-1">
+                                            Uraian Tugas Utama
+                                          </th>
+                                          <th className="border border-slate-500 px-2 py-1 text-center w-[90px]">
+                                            Frekuensi
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {div.subbabs.map((sb, sIdx) => {
+                                          const freq =
+                                            competenceSummary.subbabUsageCount[sb.id] || 0;
+                                          return (
+                                            <tr
+                                              key={`lpj-sb-${sb.id}`}
+                                              className={
+                                                sIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/75'
+                                              }
+                                            >
+                                              <td className="border border-slate-300 px-1 py-0.5 text-center font-bold text-slate-600 tabular-nums">
+                                                {sIdx + 1}
+                                              </td>
+                                              <td className="border border-slate-300 px-2 py-0.5 font-bold text-slate-900 leading-tight">
+                                                {sb.nama}
+                                              </td>
+                                              <td className="border border-slate-300 px-2 py-0.5 text-slate-700 leading-tight">
+                                                {sb.tugasUtama || '-'}
+                                              </td>
+                                              <td className="border border-slate-300 px-1.5 py-0.5 text-center tabular-nums">
+                                                {freq > 0 ? (
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold">
+                                                    ✓ {freq}x dikerjakan
+                                                  </span>
+                                                ) : (
+                                                  <span className="text-slate-400 font-semibold">
+                                                    ○ Belum
+                                                  </span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  )}
+
+                                  {div.targetHasil.length > 0 && (
+                                    <table className="w-full border-collapse text-[8.5px] bg-white">
+                                      <thead>
+                                        <tr className="bg-[#163842] text-white text-left">
+                                          <th className="border border-slate-500 px-1.5 py-1 text-center w-[24px]">
+                                            No
+                                          </th>
+                                          <th className="border border-slate-500 px-2 py-1 w-[40%]">
+                                            Target Hasil PKL
+                                          </th>
+                                          <th className="border border-slate-500 px-2 py-1 text-center w-[72px]">
+                                            Status
+                                          </th>
+                                          <th className="border border-slate-500 px-2 py-1">
+                                            Realisasi &amp; Catatan Pembimbing
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {div.targetHasil.map((target, tIdx) => {
+                                          const real =
+                                            studentPlacement.targetRealizations?.[
+                                              getInternTargetKey(div.id, tIdx)
+                                            ];
+                                          const status = real?.status || 'belum';
+                                          return (
+                                            <tr
+                                              key={`lpj-tgt-${div.id}-${tIdx}`}
+                                              className={
+                                                tIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/75'
+                                              }
+                                            >
+                                              <td className="border border-slate-300 px-1 py-0.5 text-center font-bold text-slate-600 tabular-nums">
+                                                {tIdx + 1}
+                                              </td>
+                                              <td className="border border-slate-300 px-2 py-0.5 font-semibold text-slate-900 leading-tight">
+                                                {target}
+                                              </td>
+                                              <td className="border border-slate-300 px-1 py-0.5 text-center font-bold whitespace-nowrap">
+                                                {status === 'tercapai' ? (
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-emerald-800">
+                                                    ✓ Tercapai
+                                                  </span>
+                                                ) : status === 'proses' ? (
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-800">
+                                                    ◐ Proses
+                                                  </span>
+                                                ) : (
+                                                  <span className="text-slate-400">○ Belum</span>
+                                                )}
+                                              </td>
+                                              <td className="border border-slate-300 px-2 py-0.5 text-slate-700 leading-tight">
+                                                {real?.realisasi && (
+                                                  <div className="font-semibold text-slate-900">
+                                                    {real.realisasi}
+                                                  </div>
+                                                )}
+                                                {real?.catatanPembimbing && (
+                                                  <div className="text-emerald-900">
+                                                    Catatan: {real.catatanPembimbing}
+                                                  </div>
+                                                )}
+                                                {!real?.realisasi && !real?.catatanPembimbing && (
+                                                  <span className="text-slate-400">-</span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  )}
                                 </div>
-                              ))}
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* ================= HALAMAN JURNAL HARIAN 2 KOLOM LEGA ================= */}
+                    {page.type === 'journal' && (
+                      <div className="space-y-3">
+                        {page.showOverflowSecondMatrix && (
+                          <div className="space-y-1.5">
+                            <div
+                              className="inline-block text-slate-950 font-bold text-[10px] px-3.5 py-1 rounded-full tracking-wide"
+                              style={{ backgroundColor: theme.sectionSky }}
+                            >
+                              LANJUTAN MATRIKS MUTABAAH IBADAH (TGL 16–{daysInSelectedMonth})
+                            </div>
+                            <div className="rounded-lg overflow-hidden border border-slate-400 shadow-xs">
+                              <MatrixBlockTable
+                                matrix={matrixSecondHalf}
+                                darkPill={theme.darkPill}
+                              />
                             </div>
                           </div>
                         )}

@@ -17,6 +17,7 @@ import type {
   InternDailyLog,
   InternProfile,
   InternProgramConfig,
+  InternStudentPlacement,
   InternTrackerItem,
   MdaDatabase,
   PortfolioProject,
@@ -1370,6 +1371,61 @@ export async function executeDirectAppsScriptFallback<T>(
       Array.isArray(body.internProgramConfig.divisions)
         ? { internProgramConfig: body.internProgramConfig as InternProgramConfig }
         : {}),
+    };
+    await saveSectionDirect('templateConfig', nextTpl);
+    const nextDb = { ...currentDb, templateConfig: nextTpl, lastSyncedAt: new Date().toISOString() };
+    return { data: scopeDbForUser(nextDb, session) } as T;
+  }
+
+  if (pathname === '/api/internship/placements/save') {
+    if (session.role !== 'admin' && session.role !== 'guru') {
+      throw makeDirectError('Akses ditolak.', 403);
+    }
+    const currentDb = await readDbDirect();
+    const currentProgram =
+      currentDb.templateConfig?.internProgramConfig &&
+      typeof currentDb.templateConfig.internProgramConfig === 'object' &&
+      Array.isArray(currentDb.templateConfig.internProgramConfig.divisions)
+        ? currentDb.templateConfig.internProgramConfig
+        : DEFAULT_TEMPLATE_CONFIG.internProgramConfig!;
+    const incoming = (body.studentPlacements || {}) as Record<string, InternStudentPlacement>;
+    const mergedPlacements: Record<string, InternStudentPlacement> = {
+      ...(currentProgram.studentPlacements || {}),
+    };
+    const teacher =
+      session.role === 'guru'
+        ? currentDb.teachers.find((t) => t.id === session.teacherId)
+        : undefined;
+    for (const [key, entry] of Object.entries(incoming)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const sid = String(entry.studentId || key).trim();
+      const studentObj = currentDb.students.find((s) => s.id === sid);
+      if (!studentObj) continue;
+      if (session.role === 'guru' && !isTeacherAuthorizedForStudent(teacher, studentObj)) {
+        continue;
+      }
+      if (
+        (entry.divisionIds && entry.divisionIds.length > 0) ||
+        entry.teamName ||
+        entry.customTarget ||
+        (entry.targetRealizations && Object.keys(entry.targetRealizations).length > 0)
+      ) {
+        mergedPlacements[sid] = {
+          ...entry,
+          studentId: sid,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        delete mergedPlacements[sid];
+      }
+    }
+    const nextTpl: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
+      internProgramConfig: {
+        ...currentProgram,
+        studentPlacements: mergedPlacements,
+      },
     };
     await saveSectionDirect('templateConfig', nextTpl);
     const nextDb = { ...currentDb, templateConfig: nextTpl, lastSyncedAt: new Date().toISOString() };

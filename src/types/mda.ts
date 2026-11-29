@@ -137,9 +137,27 @@ export interface InternDivision {
   targetHasil: string[];
 }
 
+export type InternTargetStatus = 'belum' | 'proses' | 'tercapai';
+
+export interface InternTargetRealization {
+  status: InternTargetStatus;
+  realisasi?: string;
+  catatanPembimbing?: string;
+}
+
+export interface InternStudentPlacement {
+  studentId: string;
+  divisionIds: string[];
+  teamName?: string;
+  customTarget?: string;
+  targetRealizations?: Record<string, InternTargetRealization>;
+  updatedAt?: string;
+}
+
 export interface InternProgramConfig {
   dailySchedule: InternDailyScheduleSlot[];
   divisions: InternDivision[];
+  studentPlacements?: Record<string, InternStudentPlacement>;
 }
 
 export type InternTrackerMode = 'jamaah' | 'terlaksana';
