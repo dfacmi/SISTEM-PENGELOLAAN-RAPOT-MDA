@@ -14,6 +14,7 @@ import type {
   CbtOptionKey,
   CbtQuestion,
   CbtViolationLog,
+  GradeWeights,
   InternDailyLog,
   InternProfile,
   InternProgramConfig,
@@ -138,6 +139,16 @@ function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): M
             Array.isArray(d.templateConfig.internProgramConfig.divisions)
               ? d.templateConfig.internProgramConfig
               : DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
+          gradeWeights:
+            d.templateConfig.gradeWeights && typeof d.templateConfig.gradeWeights === 'object'
+              ? d.templateConfig.gradeWeights
+              : DEFAULT_TEMPLATE_CONFIG.gradeWeights,
+          subjectGradeWeights:
+            d.templateConfig.subjectGradeWeights &&
+            typeof d.templateConfig.subjectGradeWeights === 'object' &&
+            !Array.isArray(d.templateConfig.subjectGradeWeights)
+              ? d.templateConfig.subjectGradeWeights
+              : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
         }
       : { ...DEFAULT_TEMPLATE_CONFIG };
 
@@ -550,12 +561,13 @@ function applyCbtScoreDirect(
 
   const recalculated = recalculateReport(
     { ...baseline, updatedAt: new Date().toISOString() },
-    undefined,
+    db.templateConfig?.gradeWeights,
     {
       kkmDiniyah: periodConfig?.kkmDiniyah || 60,
       kkmTahfidz: periodConfig?.kkmTahfidz || 70,
       kkmDigital: periodConfig?.kkmDigital || 70,
-    }
+    },
+    db.templateConfig?.subjectGradeWeights
   );
   const exists = db.reports.some((r) => r.id === recalculated.id);
   const nextReports = exists
@@ -794,7 +806,10 @@ export async function executeDirectAppsScriptFallback<T>(
   if (pathname === '/api/reports/batch-upsert') {
     if (session.role === 'santri_ortu') throw makeDirectError('Akses ditolak.', 403);
     const currentDb = await readDbDirect();
-    const incomingList = (body.reports || []) as SemesterReport[];
+    const incomingList = Array.isArray(body.reports) ? (body.reports as SemesterReport[]) : [];
+    const gradeWeightsUpdate = body.gradeWeightsUpdate as
+      | { subjectKey?: string; weights: GradeWeights }
+      | undefined;
     const now = new Date().toISOString();
     const map = new Map(incomingList.map((r) => [r.id, { ...r, updatedAt: now }]));
     const nextReports = currentDb.reports.map((r) => map.get(r.id) || r);
@@ -802,7 +817,35 @@ export async function executeDirectAppsScriptFallback<T>(
     incomingList.forEach((r) => {
       if (!existingIds.has(r.id)) nextReports.push(map.get(r.id)!);
     });
-    const nextDb = { ...currentDb, reports: nextReports, lastSyncedAt: now };
+    let nextTpl = currentDb.templateConfig || DEFAULT_TEMPLATE_CONFIG;
+    if (gradeWeightsUpdate?.weights) {
+      const cleanWeights = {
+        sk: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.sk) || 0)),
+        tg: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.tg) || 0)),
+        ul: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.ul) || 0)),
+        uas: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.uas) || 0)),
+      };
+      if (cleanWeights.sk + cleanWeights.tg + cleanWeights.ul + cleanWeights.uas > 0) {
+        const prevMap = nextTpl.subjectGradeWeights || {};
+        nextTpl = {
+          ...nextTpl,
+          ...(gradeWeightsUpdate.subjectKey
+            ? {
+                subjectGradeWeights: {
+                  ...prevMap,
+                  [gradeWeightsUpdate.subjectKey]: cleanWeights,
+                },
+              }
+            : { gradeWeights: cleanWeights }),
+        };
+      }
+    }
+    const nextDb = {
+      ...currentDb,
+      reports: nextReports,
+      templateConfig: nextTpl,
+      lastSyncedAt: now,
+    };
     await saveAllDirect(nextDb);
     return { reports: Array.from(map.values()), data: scopeDbForUser(nextDb, session) } as T;
   }

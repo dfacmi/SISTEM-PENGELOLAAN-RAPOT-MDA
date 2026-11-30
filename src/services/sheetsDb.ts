@@ -985,6 +985,24 @@ export async function loadDatabaseFromSheet(
             templateConfig.internHalamanPerJuz = Math.min(200, Math.round(num * 2));
           }
         }
+      } else if (key === 'gradeWeights') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          if (parsed && typeof parsed === 'object') {
+            templateConfig.gradeWeights = parsed;
+          }
+        } catch {
+          // keep default
+        }
+      } else if (key === 'subjectGradeWeights') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            templateConfig.subjectGradeWeights = parsed;
+          }
+        } catch {
+          // keep default
+        }
       } else {
         (templateConfig as any)[key] = String(r[1]);
       }

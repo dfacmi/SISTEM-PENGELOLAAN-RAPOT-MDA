@@ -104,6 +104,9 @@ export interface BrandingTemplateConfig {
   internLembarPerJuz?: number;
   // Konfigurasi Program PKL (Jadwal Harian, Divisi, Subbab & Target)
   internProgramConfig?: InternProgramConfig;
+  // Persentase bobot nilai komponen (SK, TG, UL, UAS)
+  gradeWeights?: GradeWeights;
+  subjectGradeWeights?: Record<string, GradeWeights>;
 }
 
 export interface InternDailyScheduleSlot {
@@ -471,4 +474,5 @@ export interface ConfirmDialogState {
   confirmLabel: string;
   variant?: 'primary' | 'danger';
   onConfirm: () => Promise<void> | void;
+  onCancel?: () => void;
 }

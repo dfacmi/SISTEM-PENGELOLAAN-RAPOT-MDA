@@ -1084,6 +1084,33 @@ export async function readDatabaseFromSheet(
             templateConfig.internHalamanPerJuz = Math.min(200, Math.round(num * 2));
           }
         }
+      } else if (key === 'internProgramConfig') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.divisions)) {
+            templateConfig.internProgramConfig = parsed;
+          }
+        } catch {
+          // keep default
+        }
+      } else if (key === 'gradeWeights') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          if (parsed && typeof parsed === 'object') {
+            templateConfig.gradeWeights = parsed;
+          }
+        } catch {
+          // keep default
+        }
+      } else if (key === 'subjectGradeWeights') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            templateConfig.subjectGradeWeights = parsed;
+          }
+        } catch {
+          // keep default
+        }
       } else {
         (templateConfig as unknown as Record<string, string>)[key] = String(r[1]);
       }
@@ -1202,7 +1229,8 @@ export async function upsertReportInSheet(
 export async function upsertReportsBatchInSheet(
   accessToken: string,
   spreadsheetId: string,
-  incomingReports: SemesterReport[]
+  incomingReports: SemesterReport[],
+  gradeWeightsUpdate?: { subjectKey?: string; weights: import('../src/types/mda.ts').GradeWeights }
 ): Promise<{ reports: SemesterReport[]; db: MdaDatabase }> {
   return enqueueSheetOperation(spreadsheetId, async () => {
     const currentDb = await readDatabaseFromSheet(accessToken, spreadsheetId);
@@ -1220,19 +1248,51 @@ export async function upsertReportsBatchInSheet(
       }
     });
 
+    let nextTpl = currentDb.templateConfig || DEFAULT_TEMPLATE_CONFIG;
+    const tabsToWrite: Parameters<typeof writeSpecificTabs>[3] = [];
+    if (incomingReports.length > 0) {
+      tabsToWrite.push(
+        'Rapor_Semester',
+        'Sikap_Character',
+        'Tahfidz',
+        'Nilai_Diniyah',
+        'Nilai_Digital'
+      );
+    }
+    if (gradeWeightsUpdate?.weights) {
+      const cleanWeights = {
+        sk: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.sk) || 0)),
+        tg: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.tg) || 0)),
+        ul: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.ul) || 0)),
+        uas: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.uas) || 0)),
+      };
+      if (cleanWeights.sk + cleanWeights.tg + cleanWeights.ul + cleanWeights.uas > 0) {
+        const prevMap = nextTpl.subjectGradeWeights || {};
+        nextTpl = {
+          ...nextTpl,
+          ...(gradeWeightsUpdate.subjectKey
+            ? {
+                subjectGradeWeights: {
+                  ...prevMap,
+                  [gradeWeightsUpdate.subjectKey]: cleanWeights,
+                },
+              }
+            : { gradeWeights: cleanWeights }),
+        };
+        tabsToWrite.push('Template_Branding');
+      }
+    }
+
     const nextDb: MdaDatabase = {
       ...currentDb,
       reports: nextReports,
+      templateConfig: nextTpl,
       lastSyncedAt: now,
     };
 
-    await writeSpecificTabs(accessToken, spreadsheetId, nextDb, [
-      'Rapor_Semester',
-      'Sikap_Character',
-      'Tahfidz',
-      'Nilai_Diniyah',
-      'Nilai_Digital',
-    ]);
+    if (tabsToWrite.length > 0) {
+      await writeSpecificTabs(accessToken, spreadsheetId, nextDb, tabsToWrite);
+    }
 
     return {
       reports: Array.from(stampedMap.values()),

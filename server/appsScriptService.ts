@@ -115,6 +115,16 @@ function normalizeDatabasePayload(
             Array.isArray(d.templateConfig.internProgramConfig.divisions)
               ? d.templateConfig.internProgramConfig
               : DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
+          gradeWeights:
+            d.templateConfig.gradeWeights && typeof d.templateConfig.gradeWeights === 'object'
+              ? d.templateConfig.gradeWeights
+              : DEFAULT_TEMPLATE_CONFIG.gradeWeights,
+          subjectGradeWeights:
+            d.templateConfig.subjectGradeWeights &&
+            typeof d.templateConfig.subjectGradeWeights === 'object' &&
+            !Array.isArray(d.templateConfig.subjectGradeWeights)
+              ? d.templateConfig.subjectGradeWeights
+              : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
         }
       : { ...DEFAULT_TEMPLATE_CONFIG };
 
@@ -269,7 +279,8 @@ export async function upsertReportInAppsScript(
 export async function upsertReportsBatchInAppsScript(
   apiUrl: string,
   secret: string,
-  incomingReports: SemesterReport[]
+  incomingReports: SemesterReport[],
+  gradeWeightsUpdate?: { subjectKey?: string; weights: import('../src/types/mda.ts').GradeWeights }
 ): Promise<{ reports: SemesterReport[]; db: MdaDatabase }> {
   return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
     const currentDb = await readDatabaseFromAppsScript(apiUrl);
@@ -287,9 +298,34 @@ export async function upsertReportsBatchInAppsScript(
       }
     });
 
+    let nextTpl = currentDb.templateConfig || DEFAULT_TEMPLATE_CONFIG;
+    if (gradeWeightsUpdate?.weights) {
+      const cleanWeights = {
+        sk: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.sk) || 0)),
+        tg: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.tg) || 0)),
+        ul: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.ul) || 0)),
+        uas: Math.max(0, Math.min(100, Number(gradeWeightsUpdate.weights.uas) || 0)),
+      };
+      if (cleanWeights.sk + cleanWeights.tg + cleanWeights.ul + cleanWeights.uas > 0) {
+        const prevMap = nextTpl.subjectGradeWeights || {};
+        nextTpl = {
+          ...nextTpl,
+          ...(gradeWeightsUpdate.subjectKey
+            ? {
+                subjectGradeWeights: {
+                  ...prevMap,
+                  [gradeWeightsUpdate.subjectKey]: cleanWeights,
+                },
+              }
+            : { gradeWeights: cleanWeights }),
+        };
+      }
+    }
+
     const nextDb: MdaDatabase = {
       ...currentDb,
       reports: nextReports,
+      templateConfig: nextTpl,
       lastSyncedAt: now,
     };
 
@@ -1109,12 +1145,13 @@ export function applyCbtScoreToReport(
       ...baselineReport,
       updatedAt: new Date().toISOString(),
     },
-    undefined,
+    db.templateConfig?.gradeWeights,
     {
       kkmDiniyah: periodConfig?.kkmDiniyah || 60,
       kkmTahfidz: periodConfig?.kkmTahfidz || 70,
       kkmDigital: periodConfig?.kkmDigital || 70,
-    }
+    },
+    db.templateConfig?.subjectGradeWeights
   );
 
   const exists = db.reports.some((r) => r.id === recalculated.id);

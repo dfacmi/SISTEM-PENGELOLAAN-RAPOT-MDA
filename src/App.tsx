@@ -101,6 +101,7 @@ import {
   CbtExam,
   CbtQuestion,
   ConfirmDialogState,
+  GradeWeights,
   InternDailyLog,
   InternProfile,
   InternProgramConfig,
@@ -848,49 +849,108 @@ export default function App() {
     });
   };
 
-  const handleSaveBatchReports = (reports: SemesterReport[], summaryLabel?: string) => {
-    if (reports.length === 0) return;
+  const handleSaveBatchReports = (
+    reports: SemesterReport[],
+    summaryLabel?: string,
+    gradeWeightsUpdate?: { subjectKey?: string; weights: GradeWeights }
+  ): Promise<boolean> => {
+    if (reports.length === 0 && !gradeWeightsUpdate?.weights) {
+      return Promise.resolve(false);
+    }
 
     if (previewSampleMode) {
       setDb((prev) => {
         const nextMap = new Map(prev.reports.map((r) => [r.id, r]));
         reports.forEach((r) => nextMap.set(r.id, r));
-        return { ...prev, reports: Array.from(nextMap.values()) };
+        let nextTemplate: BrandingTemplateConfig = mergeTemplateConfig(prev.templateConfig);
+        if (gradeWeightsUpdate?.weights) {
+          if (gradeWeightsUpdate.subjectKey) {
+            nextTemplate = {
+              ...nextTemplate,
+              subjectGradeWeights: {
+                ...(nextTemplate.subjectGradeWeights || {}),
+                [gradeWeightsUpdate.subjectKey]: gradeWeightsUpdate.weights,
+              },
+            };
+          } else {
+            nextTemplate = {
+              ...nextTemplate,
+              gradeWeights: gradeWeightsUpdate.weights,
+            };
+          }
+        }
+        return {
+          ...prev,
+          reports: Array.from(nextMap.values()),
+          templateConfig: nextTemplate,
+        };
       });
       showToast(
         'ok',
-        `Pratinjau ${reports.length} nilai rapor (${summaryLabel || 'Mapel'}) diperbarui.`
+        reports.length > 0
+          ? `Pratinjau ${reports.length} nilai rapor (${summaryLabel || 'Mapel'}) diperbarui.`
+          : `Pratinjau bobot nilai (${summaryLabel || 'Mapel'}) diperbarui.`
       );
-      return;
+      return Promise.resolve(true);
     }
 
-    setConfirmDialog({
-      open: true,
-      title: 'Simpan Nilai Mata Pelajaran ke Google Sheets?',
-      message: `${reports.length} rapor santri${summaryLabel ? ` (${summaryLabel})` : ''} akan diperbarui dan disinkronkan secara otomatis ke Google Sheets.`,
-      confirmLabel: 'Simpan Semua Nilai',
-      onConfirm: async () => {
-        if (!ensureOnlineForWrite()) return;
-        setIsSyncing(true);
-        setSyncState('saving');
-        try {
-          const res = await saveReportsBatchOnServer({
-            reports,
-            spreadsheetId: db.spreadsheetId || preferredSheetId,
-          });
-          applyServerDatabase(res.data);
-          setSyncState('saved');
-          showToast(
-            'ok',
-            `${res.reports.length || reports.length} nilai rapor santri berhasil disimpan & tersinkron ke Google Sheets.`
-          );
-        } catch (err: any) {
-          setSyncState('error');
-          showToast('err', `Gagal menyimpan massal ke Google Sheets: ${err.message}`);
-        } finally {
-          setIsSyncing(false);
-        }
-      },
+    const weightSummary = gradeWeightsUpdate?.weights
+      ? `bobot (${gradeWeightsUpdate.weights.sk}/${gradeWeightsUpdate.weights.tg}/${gradeWeightsUpdate.weights.ul}/${gradeWeightsUpdate.weights.uas}%)`
+      : '';
+    const actionTargetLabel =
+      reports.length > 0 && weightSummary
+        ? `${reports.length} rapor santri & ${weightSummary}`
+        : reports.length > 0
+          ? `${reports.length} rapor santri`
+          : `Pengaturan ${weightSummary}`;
+
+    return new Promise<boolean>((resolve) => {
+      setConfirmDialog({
+        open: true,
+        title:
+          reports.length > 0
+            ? 'Simpan Nilai & Bobot Mapel ke Google Sheets?'
+            : 'Simpan Pengaturan Bobot Nilai ke Google Sheets?',
+        message: `${actionTargetLabel}${summaryLabel ? ` (${summaryLabel})` : ''} akan diperbarui dan disinkronkan secara otomatis ke Google Sheets.`,
+        confirmLabel:
+          reports.length > 0 ? 'Simpan Semua Nilai' : 'Simpan Bobot Nilai',
+        onConfirm: async () => {
+          if (!ensureOnlineForWrite()) {
+            resolve(false);
+            return;
+          }
+          setIsSyncing(true);
+          setSyncState('saving');
+          try {
+            const res = await saveReportsBatchOnServer({
+              reports,
+              spreadsheetId: db.spreadsheetId || preferredSheetId,
+              gradeWeightsUpdate,
+            });
+            applyServerDatabase(res.data);
+            if (res.data?.templateConfig) {
+              setPublicTemplateConfig(res.data.templateConfig);
+            }
+            setSyncState('saved');
+            showToast(
+              'ok',
+              reports.length > 0
+                ? `${res.reports.length || reports.length} nilai rapor santri${weightSummary ? ` & ${weightSummary}` : ''} berhasil disimpan & tersinkron ke Google Sheets.`
+                : `Pengaturan ${weightSummary || 'bobot nilai'} berhasil disimpan permanen ke Google Sheets.`
+            );
+            resolve(true);
+          } catch (err: any) {
+            setSyncState('error');
+            showToast('err', `Gagal menyimpan massal ke Google Sheets: ${err.message}`);
+            resolve(false);
+          } finally {
+            setIsSyncing(false);
+          }
+        },
+        onCancel: () => {
+          resolve(false);
+        },
+      });
     });
   };
 
@@ -3247,6 +3307,7 @@ export default function App() {
               onSelectStudent={setSelectedStudentId}
               onSaveReport={handleSaveReport}
               onSaveBatchReports={handleSaveBatchReports}
+              onRefreshLive={() => refreshFromServer(true)}
               onOpenPrint={(id) => {
                 setSelectedStudentId(id);
                 setPrintMode(true);

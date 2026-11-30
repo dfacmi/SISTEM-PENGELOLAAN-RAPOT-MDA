@@ -19,6 +19,49 @@ export const DEFAULT_GRADE_WEIGHTS: GradeWeights = {
   uas: 25,
 };
 
+export function sanitizeGradeWeights(
+  raw?: Partial<GradeWeights> | null,
+  fallback: GradeWeights = DEFAULT_GRADE_WEIGHTS
+): GradeWeights {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const clampPct = (val: unknown, fb: number) => {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return fb;
+    return Math.min(100, Math.round(num * 100) / 100);
+  };
+  const sk = clampPct(raw.sk, fallback.sk);
+  const tg = clampPct(raw.tg, fallback.tg);
+  const ul = clampPct(raw.ul, fallback.ul);
+  const uas = clampPct(raw.uas, fallback.uas);
+  if (sk + tg + ul + uas <= 0) return { ...fallback };
+  return { sk, tg, ul, uas };
+}
+
+export function resolveSubjectGradeWeights(
+  templateConfig?: {
+    gradeWeights?: GradeWeights;
+    subjectGradeWeights?: Record<string, GradeWeights>;
+  } | null,
+  subjectKey?: string
+): GradeWeights {
+  const globalWeights = sanitizeGradeWeights(
+    templateConfig?.gradeWeights,
+    DEFAULT_GRADE_WEIGHTS
+  );
+  if (!subjectKey || !templateConfig?.subjectGradeWeights) {
+    return globalWeights;
+  }
+  const exact = templateConfig.subjectGradeWeights[subjectKey];
+  if (exact) return sanitizeGradeWeights(exact, globalWeights);
+  const normTarget = subjectKey.trim().toLowerCase();
+  for (const [k, v] of Object.entries(templateConfig.subjectGradeWeights)) {
+    if (k.trim().toLowerCase() === normTarget && v) {
+      return sanitizeGradeWeights(v, globalWeights);
+    }
+  }
+  return globalWeights;
+}
+
 export interface KkmPredicateBounds {
   kkm: number;
   minC: number;
@@ -574,7 +617,8 @@ export function hitungPilarOtomatis(report: SemesterReport): PillarSummary {
 export function recalculateReport(
   report: SemesterReport,
   weights: GradeWeights = DEFAULT_GRADE_WEIGHTS,
-  kkmOverrides?: { kkmDiniyah?: number; kkmTahfidz?: number; kkmDigital?: number }
+  kkmOverrides?: { kkmDiniyah?: number; kkmTahfidz?: number; kkmDigital?: number },
+  subjectGradeWeights?: Record<string, GradeWeights>
 ): SemesterReport {
   const t: TahfidzAssessment = { ...report.tahfidz };
   t.nilaiAkhir = hitungNilaiAkhirTahfidz(
@@ -585,12 +629,33 @@ export function recalculateReport(
   );
   t.predikat = hitungPredikatByKkm(t.nilaiAkhir, kkmOverrides?.kkmTahfidz || 70);
 
+  const lookupWeight = (category: 'diniyah' | 'digital', name: string): GradeWeights => {
+    if (!subjectGradeWeights) return weights;
+    const key = `${category}::${name.trim()}`;
+    if (subjectGradeWeights[key]) return sanitizeGradeWeights(subjectGradeWeights[key], weights);
+    const norm = key.toLowerCase();
+    for (const [k, v] of Object.entries(subjectGradeWeights)) {
+      if (k.trim().toLowerCase() === norm && v) {
+        return sanitizeGradeWeights(v, weights);
+      }
+    }
+    return weights;
+  };
+
   const diniyah = report.diniyah.map((d) =>
-    syncDiniyahSubjectWithComponents(d, weights, kkmOverrides?.kkmDiniyah || 60)
+    syncDiniyahSubjectWithComponents(
+      d,
+      lookupWeight('diniyah', d.mataPelajaran || ''),
+      kkmOverrides?.kkmDiniyah || 60
+    )
   );
 
   const skillDigital = report.skillDigital.map((s) =>
-    syncDigitalSkillWithComponents(s, weights, kkmOverrides?.kkmDigital || 70)
+    syncDigitalSkillWithComponents(
+      s,
+      lookupWeight('digital', s.materiSkill || ''),
+      kkmOverrides?.kkmDigital || 70
+    )
   );
 
   const updated: SemesterReport = {

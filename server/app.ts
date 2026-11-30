@@ -1064,23 +1064,27 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const { reports } = req.body as { reports?: SemesterReport[] };
-      if (!Array.isArray(reports) || reports.length === 0) {
+      const { reports, gradeWeightsUpdate } = req.body as {
+        reports?: SemesterReport[];
+        gradeWeightsUpdate?: { subjectKey?: string; weights: import('../src/types/mda.ts').GradeWeights };
+      };
+      const safeReports = Array.isArray(reports) ? reports : [];
+      if (safeReports.length === 0 && !gradeWeightsUpdate?.weights) {
         res.status(400).json({ error: 'Daftar rapor yang akan disimpan tidak ditemukan.' });
         return;
       }
 
-      for (const r of reports) {
+      for (const r of safeReports) {
         if (!r?.id || !r?.studentId) {
           res.status(400).json({ error: 'Setiap item rapor wajib memiliki ID rapor dan ID santri.' });
           return;
         }
       }
 
-      if (session.role === 'guru') {
+      if (session.role === 'guru' && safeReports.length > 0) {
         const snapshot = await loadDbFromStorage(storage);
         const teacher = snapshot.teachers.find((t) => t.id === session.teacherId);
-        for (const r of reports) {
+        for (const r of safeReports) {
           const targetStudent = snapshot.students.find((s) => s.id === r.studentId);
           if (!isTeacherAuthorizedForStudent(teacher, targetStudent)) {
             res.status(403).json({
@@ -1093,8 +1097,18 @@ export function createApiApp(): express.Express {
 
       const saved =
         storage.mode === 'apps_script'
-          ? await upsertReportsBatchInAppsScript(storage.apiUrl, storage.secret, reports)
-          : await upsertReportsBatchInSheet(storage.token, storage.spreadsheetId, reports);
+          ? await upsertReportsBatchInAppsScript(
+              storage.apiUrl,
+              storage.secret,
+              safeReports,
+              gradeWeightsUpdate
+            )
+          : await upsertReportsBatchInSheet(
+              storage.token,
+              storage.spreadsheetId,
+              safeReports,
+              gradeWeightsUpdate
+            );
 
       res.json({
         reports: saved.reports,

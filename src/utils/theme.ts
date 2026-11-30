@@ -104,5 +104,13 @@ export function mergeTemplateConfig(
     Array.isArray(cfg.internProgramConfig.dailySchedule)
       ? cfg.internProgramConfig
       : fallback.internProgramConfig;
+  merged.gradeWeights =
+    cfg?.gradeWeights && typeof cfg.gradeWeights === 'object'
+      ? cfg.gradeWeights
+      : fallback.gradeWeights;
+  merged.subjectGradeWeights =
+    cfg?.subjectGradeWeights && typeof cfg.subjectGradeWeights === 'object'
+      ? cfg.subjectGradeWeights
+      : fallback.subjectGradeWeights || {};
   return merged;
 }

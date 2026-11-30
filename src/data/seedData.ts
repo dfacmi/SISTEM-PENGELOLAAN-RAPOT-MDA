@@ -217,6 +217,8 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
   internTrackerItems: DEFAULT_INTERN_TRACKER_ITEMS,
   internHalamanPerJuz: 20,
   internProgramConfig: DEFAULT_INTERN_PROGRAM_CONFIG,
+  gradeWeights: { sk: 25, tg: 25, ul: 25, uas: 25 },
+  subjectGradeWeights: {},
 };
 
 export function generateRandomCbtToken(length = 6): string {

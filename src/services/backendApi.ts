@@ -348,6 +348,7 @@ export async function saveReportOnServer(params: {
 
 export async function saveReportsBatchOnServer(params: {
   reports: SemesterReport[];
+  gradeWeightsUpdate?: { subjectKey?: string; weights: import('../types/mda').GradeWeights };
   googleAccessToken?: string | null;
   spreadsheetId?: string | null;
 }): Promise<{ reports: SemesterReport[]; data: MdaDatabase }> {
@@ -355,6 +356,7 @@ export async function saveReportsBatchOnServer(params: {
     method: 'POST',
     body: {
       reports: params.reports,
+      ...(params.gradeWeightsUpdate ? { gradeWeightsUpdate: params.gradeWeightsUpdate } : {}),
       spreadsheetId: params.spreadsheetId,
     },
     googleAccessToken: params.googleAccessToken,

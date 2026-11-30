@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Printer,
+  RefreshCw,
   Save,
   SlidersHorizontal,
   Sparkles,
@@ -43,6 +44,7 @@ import {
   matchesClassFilter,
   parseScoreInput,
   recalculateReport,
+  resolveSubjectGradeWeights,
 } from '../utils/grading';
 import { StudentAvatar } from './MdaLogo';
 import { TahfidzJuzDonutChart } from './TahfidzJuzDonutChart';
@@ -55,7 +57,12 @@ interface GradeEditorViewProps {
   isBusy?: boolean;
   onSelectStudent: (id: string) => void;
   onSaveReport: (report: SemesterReport) => void;
-  onSaveBatchReports: (reports: SemesterReport[], summaryLabel?: string) => void;
+  onSaveBatchReports: (
+    reports: SemesterReport[],
+    summaryLabel?: string,
+    gradeWeightsUpdate?: { subjectKey?: string; weights: GradeWeights }
+  ) => void;
+  onRefreshLive?: () => void;
   onOpenPrint: (studentId: string) => void;
 }
 
@@ -180,6 +187,7 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
   onSelectStudent,
   onSaveReport,
   onSaveBatchReports,
+  onRefreshLive,
   onOpenPrint,
 }) => {
   const [editorMode, setEditorMode] = useState<EditorMode>('mapel');
@@ -202,7 +210,20 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
   const [bulkYear, setBulkYear] = useState<string>(selectedYear);
   const [bulkSemester, setBulkSemester] = useState<'Gasal' | 'Genap'>(selectedSemester);
   const [showWeightEditor, setShowWeightEditor] = useState(false);
-  const [weights, setWeights] = useState<GradeWeights>(DEFAULT_GRADE_WEIGHTS);
+  const [weightInputs, setWeightInputs] = useState<{
+    sk: string;
+    tg: string;
+    ul: string;
+    uas: string;
+  }>(() => {
+    const init = resolveSubjectGradeWeights(db.templateConfig);
+    return {
+      sk: String(init.sk),
+      tg: String(init.tg),
+      ul: String(init.ul),
+      uas: String(init.uas),
+    };
+  });
   const [bulkEdits, setBulkEdits] = useState<Record<string, ComponentDraftEntry>>({});
 
   useEffect(() => {
@@ -302,6 +323,46 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
       subjectOptions[0],
     [subjectOptions, selectedSubjectKey]
   );
+
+  const savedWeights = useMemo(
+    () => resolveSubjectGradeWeights(db.templateConfig, selectedSubject?.key),
+    [db.templateConfig, selectedSubject?.key]
+  );
+
+  const savedWeightsSignature = useMemo(
+    () => JSON.stringify(savedWeights),
+    [savedWeights]
+  );
+
+  useEffect(() => {
+    setWeightInputs({
+      sk: String(savedWeights.sk),
+      tg: String(savedWeights.tg),
+      ul: String(savedWeights.ul),
+      uas: String(savedWeights.uas),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSubject?.key, savedWeightsSignature]);
+
+  const weights: GradeWeights = useMemo(() => {
+    const parsePct = (s: string) => {
+      if (s.trim() === '') return 0;
+      const n = Number(s);
+      return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n * 100) / 100)) : 0;
+    };
+    return {
+      sk: parsePct(weightInputs.sk),
+      tg: parsePct(weightInputs.tg),
+      ul: parsePct(weightInputs.ul),
+      uas: parsePct(weightInputs.uas),
+    };
+  }, [weightInputs]);
+
+  const weightsDirty =
+    weights.sk !== savedWeights.sk ||
+    weights.tg !== savedWeights.tg ||
+    weights.ul !== savedWeights.ul ||
+    weights.uas !== savedWeights.uas;
 
   // Clear buffered edits whenever class, subject, or semester changes
   useEffect(() => {
@@ -407,18 +468,7 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
   ) => {
     const parsed = parseScoreInput(rawValue);
     setBulkEdits((prev) => {
-      const currentSaved = getSavedSubjectItem(student);
-      const savedSource =
-        selectedSubject?.category === 'diniyah'
-          ? currentSaved.diniyahItem
-          : currentSaved.digitalItem;
-      const existingEdit = prev[student.id] || {
-        sk: savedSource?.sk,
-        tg: savedSource?.tg,
-        ul: savedSource?.ul,
-        uas: savedSource?.uas,
-        uasFromCbt: savedSource?.uasFromCbt,
-      };
+      const existingEdit = prev[student.id] || {};
       return {
         ...prev,
         [student.id]: {
@@ -436,11 +486,12 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
     Number(weights.tg || 0) +
     Number(weights.ul || 0) +
     Number(weights.uas || 0);
+  const canSaveBulk =
+    (dirtyStudentCount > 0 || weightsDirty) && totalWeightPct > 0 && !isBusy;
 
   const handleSaveBulkMapel = () => {
-    if (!selectedSubject) return;
-    const editedIds = Object.keys(bulkEdits);
-    if (editedIds.length === 0) return;
+    if (!selectedSubject || totalWeightPct <= 0) return;
+    if (dirtyStudentCount === 0 && !weightsDirty) return;
 
     const kkmOverrides = {
       kkmDiniyah: bulkKkmDiniyah,
@@ -448,18 +499,34 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
       kkmDigital: bulkKkmDigital,
     };
 
+    const nextSubjectWeightsMap: Record<string, GradeWeights> = {
+      ...(db.templateConfig?.subjectGradeWeights || {}),
+      [selectedSubject.key]: weights,
+    };
+
     const reportsToSave: SemesterReport[] = [];
 
     for (const stu of bulkStudents) {
       const edit = bulkEdits[stu.id];
-      if (!edit) continue;
-
       const existing = db.reports.find(
         (r) =>
           r.studentId === stu.id &&
           r.tahunAkademik === bulkYear &&
           r.semester === bulkSemester
       );
+      const normName = selectedSubject.name.toLowerCase();
+      const existingSubject =
+        selectedSubject.category === 'diniyah'
+          ? existing?.diniyah.find((d) => d.mataPelajaran.trim().toLowerCase() === normName)
+          : existing?.skillDigital.find(
+              (s) => s.materiSkill.trim().toLowerCase() === normName
+            );
+
+      const hasExistingComp = existingSubject ? hasSubjectComponents(existingSubject) : false;
+      if (!edit && !(weightsDirty && hasExistingComp)) {
+        continue;
+      }
+
       const baseReport = existing
         ? {
             ...existing,
@@ -470,21 +537,22 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
           }
         : buildBaselineReportForStudent(stu, bulkYear, bulkSemester, db);
 
-      const normName = selectedSubject.name.toLowerCase();
       if (selectedSubject.category === 'diniyah') {
         const idx = baseReport.diniyah.findIndex(
           (d) => d.mataPelajaran.trim().toLowerCase() === normName
         );
         if (idx >= 0) {
+          const cur = baseReport.diniyah[idx];
           baseReport.diniyah[idx] = {
-            ...baseReport.diniyah[idx],
-            sk: edit.sk,
-            tg: edit.tg,
-            ul: edit.ul,
-            uas: edit.uas,
-            uasFromCbt: edit.uasFromCbt,
+            ...cur,
+            sk: edit && 'sk' in edit ? edit.sk : cur.sk,
+            tg: edit && 'tg' in edit ? edit.tg : cur.tg,
+            ul: edit && 'ul' in edit ? edit.ul : cur.ul,
+            uas: edit && 'uas' in edit ? edit.uas : cur.uas,
+            uasFromCbt:
+              edit && 'uasFromCbt' in edit ? edit.uasFromCbt : cur.uasFromCbt,
           };
-        } else {
+        } else if (edit) {
           baseReport.diniyah.push({
             no: baseReport.diniyah.length + 1,
             mataPelajaran: selectedSubject.name,
@@ -505,16 +573,18 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
           (s) => s.materiSkill.trim().toLowerCase() === normName
         );
         if (idx >= 0) {
+          const cur = baseReport.skillDigital[idx];
           baseReport.skillDigital[idx] = {
-            ...baseReport.skillDigital[idx],
-            kkm: baseReport.skillDigital[idx].kkm || bulkKkmDigital,
-            sk: edit.sk,
-            tg: edit.tg,
-            ul: edit.ul,
-            uas: edit.uas,
-            uasFromCbt: edit.uasFromCbt,
+            ...cur,
+            kkm: cur.kkm || bulkKkmDigital,
+            sk: edit && 'sk' in edit ? edit.sk : cur.sk,
+            tg: edit && 'tg' in edit ? edit.tg : cur.tg,
+            ul: edit && 'ul' in edit ? edit.ul : cur.ul,
+            uas: edit && 'uas' in edit ? edit.uas : cur.uas,
+            uasFromCbt:
+              edit && 'uasFromCbt' in edit ? edit.uasFromCbt : cur.uasFromCbt,
           };
-        } else {
+        } else if (edit) {
           baseReport.skillDigital.push({
             no: baseReport.skillDigital.length + 1,
             materiSkill: selectedSubject.name,
@@ -537,16 +607,18 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
           ...baseReport,
           updatedAt: new Date().toISOString(),
         },
-        weights,
-        kkmOverrides
+        db.templateConfig?.gradeWeights || weights,
+        kkmOverrides,
+        nextSubjectWeightsMap
       );
       reportsToSave.push(recalculated);
     }
 
-    if (reportsToSave.length > 0) {
+    if (reportsToSave.length > 0 || weightsDirty) {
       onSaveBatchReports(
         reportsToSave,
-        `${selectedSubject.name} (${bulkClassFilter === 'ALL' ? 'Semua Kelas' : bulkClassFilter} · ${bulkSemester} ${bulkYear})`
+        `${selectedSubject.name} (${bulkClassFilter === 'ALL' ? 'Semua Kelas' : bulkClassFilter} · ${bulkSemester} ${bulkYear})`,
+        weightsDirty ? { subjectKey: selectedSubject.key, weights } : undefined
       );
       setBulkEdits({});
     }
@@ -625,8 +697,9 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
         ...base,
         skillDigital: existingSkills,
       },
-      weights,
-      periodKkmOverrides
+      db.templateConfig?.gradeWeights || weights,
+      periodKkmOverrides,
+      db.templateConfig?.subjectGradeWeights
     );
   };
 
@@ -649,7 +722,14 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
   }, [student?.id, selectedYear, selectedSemester, existingReport?.id, existingReport?.updatedAt]);
 
   const updateDraft = (updater: (prev: SemesterReport) => SemesterReport) => {
-    setDraft((prev) => recalculateReport(updater(prev), weights, periodKkmOverrides));
+    setDraft((prev) =>
+      recalculateReport(
+        updater(prev),
+        db.templateConfig?.gradeWeights || weights,
+        periodKkmOverrides,
+        db.templateConfig?.subjectGradeWeights
+      )
+    );
   };
 
   const diniyahAvg = draft?.diniyah ? hitungRataRataDiniyah(draft.diniyah) : 0;
@@ -725,15 +805,19 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
 
               <button
                 type="button"
-                disabled={dirtyStudentCount === 0 || isBusy}
+                disabled={!canSaveBulk}
                 onClick={handleSaveBulkMapel}
                 className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0"
               >
                 <Save className="w-4 h-4 shrink-0" />
                 <span>
-                  {dirtyStudentCount > 0
-                    ? `Simpan (${dirtyStudentCount} Santri)`
-                    : 'Simpan'}
+                  {weightsDirty && dirtyStudentCount > 0
+                    ? `Simpan Nilai & Bobot (${dirtyStudentCount})`
+                    : weightsDirty
+                      ? 'Simpan Bobot & Hitung NR'
+                      : dirtyStudentCount > 0
+                        ? `Simpan (${dirtyStudentCount} Santri)`
+                        : 'Simpan'}
                 </span>
               </button>
             </div>
@@ -830,33 +914,60 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowWeightEditor((v) => !v)}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
-              >
-                <SlidersHorizontal className="w-4 h-4 text-emerald-600" />
-                <span>
-                  Bobot: {weights.sk}/{weights.tg}/{weights.ul}/{weights.uas}%
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onRefreshLive && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={onRefreshLive}
+                    title="Muat nilai CBT terbaru tanpa menghapus isian sementara"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-sky-600 ${isBusy ? 'animate-spin' : ''}`} />
+                    <span>Muat Data CBT</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowWeightEditor((v) => !v)}
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                    weightsDirty
+                      ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4 text-emerald-600" />
+                  <span>
+                    Bobot: {weights.sk}/{weights.tg}/{weights.ul}/{weights.uas}%
+                    {weightsDirty ? ' · Belum Disimpan' : ''}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {showWeightEditor && (
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-bold text-slate-800">
-                    Pengaturan % Bobot Komponen (Total saat ini: {totalWeightPct}%)
+                    Pengaturan % Bobot Komponen — {selectedSubject?.name} (Total: {totalWeightPct}%)
                   </span>
                   <button
                     type="button"
-                    onClick={() => setWeights(DEFAULT_GRADE_WEIGHTS)}
+                    onClick={() =>
+                      setWeightInputs({
+                        sk: String(DEFAULT_GRADE_WEIGHTS.sk),
+                        tg: String(DEFAULT_GRADE_WEIGHTS.tg),
+                        ul: String(DEFAULT_GRADE_WEIGHTS.ul),
+                        uas: String(DEFAULT_GRADE_WEIGHTS.uas),
+                      })
+                    }
                     className="text-emerald-700 font-semibold hover:underline"
                   >
                     Reset 25/25/25/25
                   </button>
                 </div>
-                <div className="grid grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {(
                     [
                       { key: 'sk', label: 'SK (%)' },
@@ -874,17 +985,46 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
                         inputMode="numeric"
                         min={0}
                         max={100}
-                        value={weights[item.key]}
-                        onChange={(e) =>
-                          setWeights((prev) => ({
-                            ...prev,
-                            [item.key]: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                          }))
-                        }
+                        value={weightInputs[item.key]}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            setWeightInputs((prev) => ({ ...prev, [item.key]: '' }));
+                            return;
+                          }
+                          const num = Math.max(0, Math.min(100, Number(raw) || 0));
+                          setWeightInputs((prev) => ({ ...prev, [item.key]: String(num) }));
+                        }}
                         className="w-full h-10 px-2.5 py-1.5 text-base sm:text-sm font-mono border border-slate-200 rounded-lg bg-white text-center"
                       />
                     </div>
                   ))}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                  <div className="text-xs leading-snug">
+                    {totalWeightPct <= 0 ? (
+                      <span className="font-semibold text-rose-600">
+                        Total bobot tidak boleh 0%. Isi minimal satu komponen &gt; 0%.
+                      </span>
+                    ) : totalWeightPct !== 100 ? (
+                      <span className="font-medium text-amber-700">
+                        Total saat ini {totalWeightPct}% (tetap dihitung proporsional; disarankan 100%).
+                      </span>
+                    ) : (
+                      <span className="text-slate-600">
+                        Klik simpan untuk menerapkan persentase dan menghitung ulang NR santri.
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canSaveBulk}
+                    onClick={handleSaveBulkMapel}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Simpan Bobot &amp; Hitung NR</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -1123,15 +1263,19 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
 
               <button
                 type="button"
-                disabled={dirtyStudentCount === 0 || isBusy}
+                disabled={!canSaveBulk}
                 onClick={handleSaveBulkMapel}
                 className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
-                  {dirtyStudentCount > 0
-                    ? `Simpan (${dirtyStudentCount} Santri)`
-                    : 'Simpan'}
+                  {weightsDirty && dirtyStudentCount > 0
+                    ? `Simpan Nilai & Bobot (${dirtyStudentCount})`
+                    : weightsDirty
+                      ? 'Simpan Bobot & Hitung NR'
+                      : dirtyStudentCount > 0
+                        ? `Simpan (${dirtyStudentCount} Santri)`
+                        : 'Simpan'}
                 </span>
               </button>
             </div>

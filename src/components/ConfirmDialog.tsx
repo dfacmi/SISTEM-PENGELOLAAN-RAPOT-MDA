@@ -22,6 +22,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
     }
   };
 
+  const handleCancel = () => {
+    if (submitting) return;
+    dialog.onCancel?.();
+    onClose();
+  };
+
   const isDanger = dialog.variant === 'danger';
 
   return (
@@ -52,7 +58,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancel}
             disabled={submitting}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center"
             aria-label="Tutup dialog"
@@ -68,7 +74,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
         <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 sm:gap-2.5 px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 border-t border-slate-100 shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancel}
             disabled={submitting}
             className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2 rounded-lg text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
           >
