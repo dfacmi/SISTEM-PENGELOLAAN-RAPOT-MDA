@@ -61,6 +61,7 @@ import {
   resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
+  resolveStudentDailySchedule,
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { mergeTemplateConfig } from '../utils/theme';
@@ -160,16 +161,22 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
         programConfig,
         student?.id,
         studentLogs,
-        existingProfile
+        existingProfile,
+        student?.kelas
       ),
-    [programConfig, student?.id, studentLogs, existingProfile]
+    [programConfig, student?.id, student?.kelas, studentLogs, existingProfile]
+  );
+
+  const relevantScheduleSlots = useMemo(
+    () => resolveStudentDailySchedule(programConfig, student?.kelas),
+    [programConfig, student?.kelas]
   );
 
   // Collapsible Program Guide state (collapsed by default on mobile & desktop)
   const [isProgramGuideOpen, setIsProgramGuideOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<'jadwal' | 'divisi'>('jadwal');
   const [activeGuideDivisionId, setActiveGuideDivisionId] = useState<string>(
-    () => relevantDivsInfo.divisions[0]?.id || programConfig.divisions[0]?.id || ''
+    () => relevantDivsInfo.divisions[0]?.id || (programConfig.divisions || [])[0]?.id || ''
   );
 
   useEffect(() => {
@@ -239,11 +246,11 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
       setKejadianPenting('');
       setFotoUrls([]);
       setVideoUrl('');
-      setSelectedDivisionId(studentPlacement.divisionIds[0] || '');
+      setSelectedDivisionId(relevantDivsInfo.placedDivisions[0]?.id || '');
       setCompletedSubbabIds([]);
       setCompletedScheduleIds([]);
     }
-  }, [logForSelectedDate, selectedDate, student?.id, studentPlacement.divisionIds]);
+  }, [logForSelectedDate, selectedDate, student?.id, relevantDivsInfo.placedDivisions]);
 
   const stats = useMemo(
     () => computeInternTrackerStats(studentLogs, trackerItems),
@@ -264,8 +271,8 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
   );
   const subbabNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const d of programConfig.divisions) {
-      for (const sb of d.subbabs) {
+    for (const d of programConfig.divisions || []) {
+      for (const sb of d.subbabs || []) {
         map.set(sb.id, sb.nama);
       }
     }
@@ -568,10 +575,15 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                 Jadwal Kerja Harian &amp; Panduan Divisi/Target PKL
               </div>
               <div className="text-xs text-emerald-800 truncate">
-                {programConfig.dailySchedule.length} slot kerja harian ·{' '}
+                {relevantScheduleSlots.length} slot kerja harian ·{' '}
                 {relevantDivsInfo.divisions.length} divisi{' '}
-                {relevantDivsInfo.isExplicitlyPlaced ? 'penempatan Anda' : 'PKL'} ·{' '}
-                {competenceSummary.totalSubbabs} subbab tugas
+                {relevantDivsInfo.isExplicitlyPlaced
+                  ? relevantDivsInfo.placementSource === 'group' ||
+                    relevantDivsInfo.placementSource === 'division_group'
+                    ? `kelompok ${student?.kelas || 'Anda'}`
+                    : 'penempatan Anda'
+                  : 'PKL'}{' '}
+                · {competenceSummary.totalSubbabs} subbab tugas
               </div>
             </div>
           </div>
@@ -614,7 +626,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
 
             {guideTab === 'jadwal' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {programConfig.dailySchedule.map((slot) => (
+                {relevantScheduleSlots.map((slot) => (
                   <div
                     key={slot.id}
                     className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start gap-2.5"
@@ -1550,18 +1562,40 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
               </div>
 
               {(relevantDivsInfo.placedDivisions.length > 0 ||
-                studentPlacement.teamName ||
-                studentPlacement.customTarget) && (
+                relevantDivsInfo.effectiveTeamName ||
+                relevantDivsInfo.effectiveCustomTarget ||
+                relevantDivsInfo.effectivePembimbing ||
+                relevantDivsInfo.effectiveScheduleLabel) && (
                 <div className="p-3.5 rounded-xl bg-[#E8FAF3] border border-emerald-300 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs sm:text-sm font-bold text-emerald-950">
                       Penempatan Divisi Anda
-                      {studentPlacement.teamName ? ` · ${studentPlacement.teamName}` : ''}
+                      {relevantDivsInfo.effectiveTeamName
+                        ? ` · ${relevantDivsInfo.effectiveTeamName}`
+                        : ''}
+                      {relevantDivsInfo.placementSource === 'group' && student?.kelas
+                        ? ` (${student.kelas})`
+                        : ''}
                     </div>
                     <span className="text-xs text-emerald-800 font-semibold">
                       Ketuk divisi untuk pilih cepat
                     </span>
                   </div>
+                  {(relevantDivsInfo.effectivePembimbing ||
+                    relevantDivsInfo.effectiveScheduleLabel) && (
+                    <div className="text-xs text-emerald-900 flex flex-wrap gap-x-3 gap-y-0.5">
+                      {relevantDivsInfo.effectivePembimbing && (
+                        <span>
+                          <strong>Pembimbing:</strong> {relevantDivsInfo.effectivePembimbing}
+                        </span>
+                      )}
+                      {relevantDivsInfo.effectiveScheduleLabel && (
+                        <span>
+                          <strong>Jadwal Kelompok:</strong> {relevantDivsInfo.effectiveScheduleLabel}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {relevantDivsInfo.placedDivisions.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {relevantDivsInfo.placedDivisions.map((div) => {
@@ -1595,10 +1629,10 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                       })}
                     </div>
                   )}
-                  {studentPlacement.customTarget && (
+                  {relevantDivsInfo.effectiveCustomTarget && (
                     <div className="text-xs text-emerald-900 leading-relaxed pt-0.5 border-t border-emerald-200/80">
                       <span className="font-bold">Target Khusus: </span>
-                      {studentPlacement.customTarget}
+                      {relevantDivsInfo.effectiveCustomTarget}
                     </div>
                   )}
                 </div>
@@ -1615,7 +1649,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                     setSelectedDivisionId(nextDivId);
                     const allowedIds = new Set(
                       (
-                        programConfig.divisions.find((d) => d.id === nextDivId)?.subbabs || []
+                        (programConfig.divisions || []).find((d) => d.id === nextDivId)?.subbabs || []
                       ).map((sb) => sb.id)
                     );
                     setCompletedSubbabIds((prev) => prev.filter((id) => allowedIds.has(id)));
@@ -1623,23 +1657,26 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                   className="w-full h-11 px-3.5 py-2 text-base sm:text-sm font-semibold bg-white border border-slate-300 rounded-xl text-slate-900"
                 >
                   <option value="">-- Pilih Divisi PKL (Opsional) --</option>
-                  {(relevantDivsInfo.placedDivisions.length > 0
-                    ? programConfig.divisions.filter(
-                        (d) =>
-                          studentPlacement.divisionIds.includes(d.id) || d.id === selectedDivisionId
-                      )
-                    : relevantDivsInfo.divisions
-                  ).map((div) => (
-                    <option key={div.id} value={div.id}>
-                      {div.nama}
-                      {div.periodeLabel
-                        ? ` (${div.periodeLabel})`
-                        : div.durasiHari > 0
-                          ? ` (${div.durasiHari} Hari)`
-                          : ''}
-                      {studentPlacement.divisionIds.includes(div.id) ? ' ★ Penempatan Anda' : ''}
-                    </option>
-                  ))}
+                  {(() => {
+                    const placedIds = new Set(relevantDivsInfo.placedDivisions.map((d) => d.id));
+                    const options =
+                      placedIds.size > 0
+                        ? (programConfig.divisions || []).filter(
+                            (d) => placedIds.has(d.id) || d.id === selectedDivisionId
+                          )
+                        : relevantDivsInfo.divisions;
+                    return options.map((div) => (
+                      <option key={div.id} value={div.id}>
+                        {div.nama}
+                        {div.periodeLabel
+                          ? ` (${div.periodeLabel})`
+                          : div.durasiHari > 0
+                            ? ` (${div.durasiHari} Hari)`
+                            : ''}
+                        {placedIds.has(div.id) ? ' ★ Penempatan Anda' : ''}
+                      </option>
+                    ));
+                  })()}
                 </select>
               </div>
 
@@ -1724,14 +1761,14 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs sm:text-sm font-bold text-slate-800">
                     Kepatuhan Jadwal Kerja Harian ({completedScheduleIds.length}/
-                    {programConfig.dailySchedule.filter((s) => s.checkable !== false).length} sesi)
+                    {relevantScheduleSlots.filter((s) => s.checkable !== false).length} sesi)
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() =>
                         setCompletedScheduleIds(
-                          programConfig.dailySchedule
+                          relevantScheduleSlots
                             .filter((s) => s.checkable !== false)
                             .map((s) => s.id)
                         )
@@ -1752,7 +1789,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {programConfig.dailySchedule
+                  {relevantScheduleSlots
                     .filter((s) => s.checkable !== false)
                     .map((slot) => {
                       const active = completedScheduleIds.includes(slot.id);

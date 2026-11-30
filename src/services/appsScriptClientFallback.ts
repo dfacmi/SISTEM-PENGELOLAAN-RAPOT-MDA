@@ -16,6 +16,7 @@ import type {
   CbtViolationLog,
   GradeWeights,
   InternDailyLog,
+  InternGroupConfig,
   InternProfile,
   InternProgramConfig,
   InternStudentPlacement,
@@ -30,6 +31,15 @@ import type {
   UserRole,
 } from '../types/mda';
 import { generateSmartAccessPin, recalculateReport } from '../utils/grading';
+import {
+  buildInternProgramCarrierProfile,
+  buildTrackerItemsCarrierProfile,
+  embedConfigCarriersInProfiles,
+  extractConfigCarriersFromProfiles,
+  isSystemConfigCarrierProfile,
+  normalizeInternGroupKey,
+  normalizeInternProgram,
+} from '../utils/internship';
 import { safeLocalStorage, safeSessionStorage } from '../utils/safeStorage';
 
 export const CLIENT_DEFAULT_APPS_SCRIPT_URL =
@@ -125,32 +135,31 @@ function parseAppsScriptJsonResponse(rawText: string, httpStatus: number): any {
 
 function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): MdaDatabase {
   const d = rawData && typeof rawData === 'object' ? rawData : {};
-  const tpl: BrandingTemplateConfig =
-    d.templateConfig && typeof d.templateConfig === 'object'
-      ? {
-          ...DEFAULT_TEMPLATE_CONFIG,
-          ...d.templateConfig,
-          internTrackerItems: Array.isArray(d.templateConfig.internTrackerItems)
-            ? d.templateConfig.internTrackerItems
-            : DEFAULT_TEMPLATE_CONFIG.internTrackerItems,
-          internProgramConfig:
-            d.templateConfig.internProgramConfig &&
-            typeof d.templateConfig.internProgramConfig === 'object' &&
-            Array.isArray(d.templateConfig.internProgramConfig.divisions)
-              ? d.templateConfig.internProgramConfig
-              : DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
-          gradeWeights:
-            d.templateConfig.gradeWeights && typeof d.templateConfig.gradeWeights === 'object'
-              ? d.templateConfig.gradeWeights
-              : DEFAULT_TEMPLATE_CONFIG.gradeWeights,
-          subjectGradeWeights:
-            d.templateConfig.subjectGradeWeights &&
-            typeof d.templateConfig.subjectGradeWeights === 'object' &&
-            !Array.isArray(d.templateConfig.subjectGradeWeights)
-              ? d.templateConfig.subjectGradeWeights
-              : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
-        }
-      : { ...DEFAULT_TEMPLATE_CONFIG };
+  const rawTpl = d.templateConfig && typeof d.templateConfig === 'object' ? d.templateConfig : {};
+  const baseTpl: BrandingTemplateConfig = {
+    ...DEFAULT_TEMPLATE_CONFIG,
+    ...rawTpl,
+    internTrackerItems: Array.isArray(rawTpl.internTrackerItems)
+      ? rawTpl.internTrackerItems
+      : DEFAULT_TEMPLATE_CONFIG.internTrackerItems,
+    internProgramConfig: normalizeInternProgram(
+      rawTpl.internProgramConfig,
+      DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+    ),
+    gradeWeights:
+      rawTpl.gradeWeights && typeof rawTpl.gradeWeights === 'object'
+        ? rawTpl.gradeWeights
+        : DEFAULT_TEMPLATE_CONFIG.gradeWeights,
+    subjectGradeWeights:
+      rawTpl.subjectGradeWeights &&
+      typeof rawTpl.subjectGradeWeights === 'object' &&
+      !Array.isArray(rawTpl.subjectGradeWeights)
+        ? rawTpl.subjectGradeWeights
+        : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
+  };
+
+  const rawProfiles = Array.isArray(d.internProfiles) ? (d.internProfiles as InternProfile[]) : [];
+  const extracted = extractConfigCarriersFromProfiles(rawProfiles, baseTpl);
 
   return {
     periods: Array.isArray(d.periods) ? d.periods : [],
@@ -162,9 +171,9 @@ function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): M
     cbtExams: Array.isArray(d.cbtExams) ? d.cbtExams : [],
     cbtQuestions: Array.isArray(d.cbtQuestions) ? d.cbtQuestions : [],
     cbtAttempts: Array.isArray(d.cbtAttempts) ? d.cbtAttempts : [],
-    internProfiles: Array.isArray(d.internProfiles) ? d.internProfiles : [],
+    internProfiles: extracted.cleanProfiles,
     internDailyLogs: Array.isArray(d.internDailyLogs) ? d.internDailyLogs : [],
-    templateConfig: tpl,
+    templateConfig: extracted.templateConfig,
     spreadsheetId: apiUrl,
     spreadsheetUrl: apiUrl,
     spreadsheetTitle: 'Google Sheets (Apps Script Direct)',
@@ -239,7 +248,7 @@ async function saveAllDirect(db: MdaDatabase): Promise<{ updatedAt: string }> {
       cbtExams: db.cbtExams || [],
       cbtQuestions: db.cbtQuestions || [],
       cbtAttempts: db.cbtAttempts || [],
-      internProfiles: db.internProfiles || [],
+      internProfiles: embedConfigCarriersInProfiles(db.internProfiles, db.templateConfig),
       internDailyLogs: db.internDailyLogs || [],
       templateConfig: db.templateConfig,
     },
@@ -1350,7 +1359,9 @@ export async function executeDirectAppsScriptFallback<T>(
       id: incoming.studentId,
       updatedAt: new Date().toISOString(),
     };
-    const list = currentDb.internProfiles || [];
+    const list = (currentDb.internProfiles || []).filter(
+      (p) => !isSystemConfigCarrierProfile(p)
+    );
     const nextProfiles = list.some((p) => p.studentId === stamped.studentId)
       ? list.map((p) => (p.studentId === stamped.studentId ? stamped : p))
       : [...list, stamped];
@@ -1402,6 +1413,11 @@ export async function executeDirectAppsScriptFallback<T>(
   if (pathname === '/api/internship/tracker-config/save') {
     if (session.role !== 'admin') throw makeDirectError('Akses ditolak.', 403);
     const currentDb = await readDbDirect();
+    const currentProgram = normalizeInternProgram(currentDb.templateConfig?.internProgramConfig);
+    const hasProgram = Boolean(body.internProgramConfig && typeof body.internProgramConfig === 'object');
+    const nextProgram = hasProgram
+      ? normalizeInternProgram(body.internProgramConfig, currentProgram)
+      : currentProgram;
     const nextTpl: BrandingTemplateConfig = {
       ...DEFAULT_TEMPLATE_CONFIG,
       ...(currentDb.templateConfig || {}),
@@ -1409,14 +1425,38 @@ export async function executeDirectAppsScriptFallback<T>(
       ...(typeof body.internHalamanPerJuz === 'number'
         ? { internHalamanPerJuz: body.internHalamanPerJuz }
         : {}),
-      ...(body.internProgramConfig &&
-      typeof body.internProgramConfig === 'object' &&
-      Array.isArray(body.internProgramConfig.divisions)
-        ? { internProgramConfig: body.internProgramConfig as InternProgramConfig }
-        : {}),
+      internProgramConfig: nextProgram,
     };
-    await saveSectionDirect('templateConfig', nextTpl);
-    const nextDb = { ...currentDb, templateConfig: nextTpl, lastSyncedAt: new Date().toISOString() };
+    const nextDb = {
+      ...currentDb,
+      internProfiles: (currentDb.internProfiles || []).filter(
+        (p) => !isSystemConfigCarrierProfile(p)
+      ),
+      templateConfig: nextTpl,
+      lastSyncedAt: new Date().toISOString(),
+    };
+    try {
+      const trackerCarrier = buildTrackerItemsCarrierProfile(
+        nextTpl.internTrackerItems,
+        nextTpl.internHalamanPerJuz
+      );
+      await postAppsScriptDirect({
+        action: 'upsertInternProfile',
+        payload: trackerCarrier,
+        internProfile: trackerCarrier,
+      });
+      if (hasProgram) {
+        const programCarrier = buildInternProgramCarrierProfile(nextProgram);
+        await postAppsScriptDirect({
+          action: 'upsertInternProfile',
+          payload: programCarrier,
+          internProfile: programCarrier,
+        });
+      }
+      await saveSectionDirect('templateConfig', nextTpl).catch(() => undefined);
+    } catch {
+      await saveAllDirect(nextDb);
+    }
     return { data: scopeDbForUser(nextDb, session) } as T;
   }
 
@@ -1425,13 +1465,48 @@ export async function executeDirectAppsScriptFallback<T>(
       throw makeDirectError('Akses ditolak.', 403);
     }
     const currentDb = await readDbDirect();
-    const currentProgram =
-      currentDb.templateConfig?.internProgramConfig &&
-      typeof currentDb.templateConfig.internProgramConfig === 'object' &&
-      Array.isArray(currentDb.templateConfig.internProgramConfig.divisions)
-        ? currentDb.templateConfig.internProgramConfig
-        : DEFAULT_TEMPLATE_CONFIG.internProgramConfig!;
+    const currentProgram = normalizeInternProgram(currentDb.templateConfig?.internProgramConfig);
+    const validDivIds = new Set(currentProgram.divisions.map((d) => d.id));
     const incoming = (body.studentPlacements || {}) as Record<string, InternStudentPlacement>;
+    const incomingGroupConfigs = (body.groupConfigs || {}) as Record<string, InternGroupConfig>;
+
+    const mergedGroupConfigs: Record<string, InternGroupConfig> = {
+      ...(currentProgram.groupConfigs || {}),
+    };
+    for (const [rawKey, rawVal] of Object.entries(incomingGroupConfigs)) {
+      if (!rawVal || typeof rawVal !== 'object') continue;
+      const groupName = normalizeInternGroupKey(rawVal.groupName || rawKey);
+      if (!groupName) continue;
+      const divisionIds = Array.isArray(rawVal.divisionIds)
+        ? Array.from(
+            new Set(
+              rawVal.divisionIds.map((id) => String(id || '').trim()).filter((id) => validDivIds.has(id))
+            )
+          )
+        : [];
+      if (
+        divisionIds.length > 0 ||
+        rawVal.defaultTeamName ||
+        rawVal.defaultPembimbing ||
+        rawVal.defaultTarget ||
+        rawVal.defaultScheduleLabel
+      ) {
+        mergedGroupConfigs[groupName] = {
+          groupName,
+          divisionIds,
+          ...(rawVal.defaultTeamName ? { defaultTeamName: String(rawVal.defaultTeamName).trim() } : {}),
+          ...(rawVal.defaultPembimbing ? { defaultPembimbing: String(rawVal.defaultPembimbing).trim() } : {}),
+          ...(rawVal.defaultTarget ? { defaultTarget: String(rawVal.defaultTarget).trim() } : {}),
+          ...(rawVal.defaultScheduleLabel
+            ? { defaultScheduleLabel: String(rawVal.defaultScheduleLabel).trim() }
+            : {}),
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        delete mergedGroupConfigs[groupName];
+      }
+    }
+
     const mergedPlacements: Record<string, InternStudentPlacement> = {
       ...(currentProgram.studentPlacements || {}),
     };
@@ -1451,6 +1526,8 @@ export async function executeDirectAppsScriptFallback<T>(
         (entry.divisionIds && entry.divisionIds.length > 0) ||
         entry.teamName ||
         entry.customTarget ||
+        (entry.completedJadwalIds && entry.completedJadwalIds.length > 0) ||
+        (entry.divisionNotes && Object.keys(entry.divisionNotes).length > 0) ||
         (entry.targetRealizations && Object.keys(entry.targetRealizations).length > 0)
       ) {
         mergedPlacements[sid] = {
@@ -1462,16 +1539,35 @@ export async function executeDirectAppsScriptFallback<T>(
         delete mergedPlacements[sid];
       }
     }
+
+    const nextProgram = normalizeInternProgram({
+      ...currentProgram,
+      groupConfigs: mergedGroupConfigs,
+      studentPlacements: mergedPlacements,
+    });
     const nextTpl: BrandingTemplateConfig = {
       ...DEFAULT_TEMPLATE_CONFIG,
       ...(currentDb.templateConfig || {}),
-      internProgramConfig: {
-        ...currentProgram,
-        studentPlacements: mergedPlacements,
-      },
+      internProgramConfig: nextProgram,
     };
-    await saveSectionDirect('templateConfig', nextTpl);
-    const nextDb = { ...currentDb, templateConfig: nextTpl, lastSyncedAt: new Date().toISOString() };
+    const nextDb = {
+      ...currentDb,
+      internProfiles: (currentDb.internProfiles || []).filter(
+        (p) => !isSystemConfigCarrierProfile(p)
+      ),
+      templateConfig: nextTpl,
+      lastSyncedAt: new Date().toISOString(),
+    };
+    const programCarrier = buildInternProgramCarrierProfile(nextProgram);
+    try {
+      await postAppsScriptDirect({
+        action: 'upsertInternProfile',
+        payload: programCarrier,
+        internProfile: programCarrier,
+      });
+    } catch {
+      await saveAllDirect(nextDb);
+    }
     return { data: scopeDbForUser(nextDb, session) } as T;
   }
 

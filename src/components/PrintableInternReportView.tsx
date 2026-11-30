@@ -34,6 +34,7 @@ import {
   resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
+  resolveStudentDailySchedule,
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
@@ -887,9 +888,15 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
         programConfig,
         student?.id,
         studentLogs,
-        profile
+        profile,
+        student?.kelas
       ),
-    [programConfig, student?.id, studentLogs, profile]
+    [programConfig, student?.id, student?.kelas, studentLogs, profile]
+  );
+
+  const relevantScheduleSlots = useMemo(
+    () => resolveStudentDailySchedule(programConfig, student?.kelas),
+    [programConfig, student?.kelas]
   );
 
   const stats = useMemo(
@@ -911,8 +918,8 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   );
   const subbabNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const d of programConfig.divisions) {
-      for (const sb of d.subbabs) {
+    for (const d of programConfig.divisions || []) {
+      for (const sb of d.subbabs || []) {
         map.set(sb.id, sb.nama);
       }
     }
@@ -1481,10 +1488,13 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                     </td>
                                     <td className="py-[3px] font-semibold text-slate-900 align-top break-words leading-snug">
                                       :{' '}
-                                      {studentPlacement.teamName
-                                        ? `${studentPlacement.teamName} · `
+                                      {relevantDivInfo.effectiveTeamName
+                                        ? `${relevantDivInfo.effectiveTeamName} · `
                                         : ''}
-                                      {profile?.pembimbingNama || student.waliKelasNama || '-'}
+                                      {profile?.pembimbingNama ||
+                                        relevantDivInfo.effectivePembimbing ||
+                                        student.waliKelasNama ||
+                                        '-'}
                                     </td>
                                   </tr>
                                 </tbody>
@@ -1505,7 +1515,10 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                       Periode Magang
                                     </td>
                                     <td className="py-[3px] font-medium text-slate-900 align-top break-words leading-snug">
-                                      : {formattedMagangPeriod || '-'}
+                                      :{' '}
+                                      {formattedMagangPeriod ||
+                                        relevantDivInfo.effectiveScheduleLabel ||
+                                        '-'}
                                     </td>
                                   </tr>
                                   <tr>
@@ -1521,12 +1534,12 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                             </div>
                           </div>
 
-                          {programConfig.dailySchedule.length > 0 && (
+                          {relevantScheduleSlots.length > 0 && (
                             <div className="bg-[#f0fdf4] px-3.5 py-1.5 border-t border-emerald-200/80 text-[10px] leading-snug text-slate-900 break-words">
                               <span className="font-bold text-[#064e3b]">
                                 Jadwal Kerja Harian:{' '}
                               </span>
-                              {programConfig.dailySchedule.map((slot, sIdx) => (
+                              {relevantScheduleSlots.map((slot, sIdx) => (
                                 <span key={slot.id}>
                                   {sIdx > 0 ? ' · ' : ''}
                                   <strong className="text-[#0f766e] tabular-nums">
@@ -1644,8 +1657,8 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                       const targetStats = computeDivisionTargetStats(div, studentPlacement);
                       const advisorDivisionNote =
                         (studentPlacement.divisionNotes?.[div.id] || '').trim() ||
-                        (page.divisionIndex === 0 && studentPlacement.customTarget
-                          ? `Target Khusus: ${studentPlacement.customTarget}`
+                        (page.divisionIndex === 0 && relevantDivInfo.effectiveCustomTarget
+                          ? `Target Khusus: ${relevantDivInfo.effectiveCustomTarget}`
                           : '');
 
                       const { chosenTier } = estimateDivisionLayout(

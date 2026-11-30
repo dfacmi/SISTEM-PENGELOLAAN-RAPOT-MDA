@@ -23,6 +23,7 @@ import { DEFAULT_INTERN_PROGRAM_CONFIG } from '../data/seedData';
 import type {
   InternDailyScheduleSlot,
   InternDivision,
+  InternGroupConfig,
   InternProgramConfig,
   InternStudentPlacement,
   InternTargetStatus,
@@ -32,9 +33,15 @@ import type {
 import { extractUniqueClasses, matchesClassFilter } from '../utils/grading';
 import {
   buildGeneralFourStagesForDivision,
+  cloneGroupConfigs,
   cloneInternProgramConfig,
   cloneStudentPlacements,
   getInternTargetKey,
+  INTERN_STANDARD_GROUP_NAMES,
+  normalizeInternGroupKey,
+  normalizeInternGroupList,
+  normalizeInternProgram,
+  resolveStudentGroupConfig,
   sanitizeInternProgramConfig,
 } from '../utils/internship';
 
@@ -47,7 +54,8 @@ interface InternProgramEditorPanelProps {
   isBusy?: boolean;
   onSaveProgramConfig: (programConfig: InternProgramConfig) => Promise<boolean> | boolean;
   onSaveStudentPlacements?: (
-    studentPlacements: Record<string, InternStudentPlacement>
+    studentPlacements: Record<string, InternStudentPlacement>,
+    groupConfigs?: Record<string, InternGroupConfig>
   ) => Promise<boolean> | boolean;
 }
 
@@ -72,17 +80,28 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
   onSaveProgramConfig,
   onSaveStudentPlacements,
 }) => {
+  const safeInitialProgram = useMemo(
+    () => normalizeInternProgram(programConfig, DEFAULT_INTERN_PROGRAM_CONFIG),
+    [programConfig]
+  );
+
   const [subTab, setSubTab] = useState<ProgramSubTab>('placements');
   const [draft, setDraft] = useState<InternProgramConfig>(() =>
-    cloneInternProgramConfig(programConfig)
+    cloneInternProgramConfig(safeInitialProgram)
   );
   const [placementsDraft, setPlacementsDraft] = useState<Record<string, InternStudentPlacement>>(
-    () => cloneStudentPlacements(programConfig.studentPlacements)
+    () => cloneStudentPlacements(safeInitialProgram.studentPlacements)
+  );
+  const [groupConfigsDraft, setGroupConfigsDraft] = useState<Record<string, InternGroupConfig>>(
+    () => cloneGroupConfigs(safeInitialProgram.groupConfigs)
+  );
+  const [selectedGroupName, setSelectedGroupName] = useState<string>(
+    () => INTERN_STANDARD_GROUP_NAMES[0]
   );
 
   // Active division pill in Tab 2
   const [activeDivId, setActiveDivId] = useState<string>(
-    () => programConfig.divisions[0]?.id || ''
+    () => safeInitialProgram.divisions[0]?.id || ''
   );
 
   // Clean read-only vs edit toggles (only edit when clicked!)
@@ -96,6 +115,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
   const [newDivName, setNewDivName] = useState('');
   const [newDivDays, setNewDivDays] = useState('');
   const [newDivPeriod, setNewDivPeriod] = useState('');
+  const [newDivGroups, setNewDivGroups] = useState<string[]>([]);
 
   const [showAddSubbab, setShowAddSubbab] = useState(false);
   const [newSubbabNama, setNewSubbabNama] = useState('');
@@ -112,6 +132,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
   const [newSlotWaktu, setNewSlotWaktu] = useState('');
   const [newSlotKegiatan, setNewSlotKegiatan] = useState('');
   const [newSlotCheckable, setNewSlotCheckable] = useState(true);
+  const [newSlotGroups, setNewSlotGroups] = useState<string[]>([]);
 
   // Tab 1: Placement filters & LPJ Target Realization modal
   const [placementSearch, setPlacementSearch] = useState('');
@@ -119,14 +140,17 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
   const [targetModalStudentId, setTargetModalStudentId] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
-  const configSignature = useMemo(() => JSON.stringify(programConfig), [programConfig]);
+  const configSignature = useMemo(() => JSON.stringify(safeInitialProgram), [safeInitialProgram]);
 
   useEffect(() => {
-    const cloned = cloneInternProgramConfig(programConfig);
+    const cloned = cloneInternProgramConfig(safeInitialProgram);
     setDraft(cloned);
     setPlacementsDraft(cloneStudentPlacements(cloned.studentPlacements));
+    setGroupConfigsDraft(cloneGroupConfigs(cloned.groupConfigs));
     setActiveDivId((prev) =>
       cloned.divisions.some((d) => d.id === prev) ? prev : cloned.divisions[0]?.id || ''
     );
@@ -137,6 +161,26 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     () => extractUniqueClasses(students, teachers),
     [students, teachers]
   );
+
+  const availableGroupNames = useMemo(() => {
+    const list: string[] = [...INTERN_STANDARD_GROUP_NAMES];
+    const seen = new Set(list.map((g) => normalizeInternGroupKey(g).toLowerCase()));
+    for (const cls of dynamicClasses) {
+      const normalized = normalizeInternGroupKey(cls.name);
+      if (normalized && !seen.has(normalized.toLowerCase())) {
+        seen.add(normalized.toLowerCase());
+        list.push(normalized);
+      }
+    }
+    for (const key of Object.keys(groupConfigsDraft || {})) {
+      const normalized = normalizeInternGroupKey(key);
+      if (normalized && !seen.has(normalized.toLowerCase())) {
+        seen.add(normalized.toLowerCase());
+        list.push(normalized);
+      }
+    }
+    return list;
+  }, [dynamicClasses, groupConfigsDraft]);
 
   const filteredPlacementStudents = useMemo(() => {
     const q = placementSearch.trim().toLowerCase();
@@ -158,8 +202,16 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
 
   const placedStudentsCount = useMemo(
     () =>
-      students.filter((st) => (placementsDraft[st.id]?.divisionIds?.length || 0) > 0).length,
-    [students, placementsDraft]
+      students.filter((st) => {
+        const indCount = placementsDraft[st.id]?.divisionIds?.length || 0;
+        if (indCount > 0) return true;
+        const grp = resolveStudentGroupConfig(
+          { ...draft, groupConfigs: groupConfigsDraft },
+          st.kelas
+        );
+        return (grp?.divisionIds?.length || 0) > 0;
+      }).length,
+    [students, placementsDraft, draft, groupConfigsDraft]
   );
 
   const updateDivision = (divId: string, updater: (div: InternDivision) => InternDivision) => {
@@ -204,6 +256,101 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     });
   };
 
+  const getGroupDraft = (groupName: string): InternGroupConfig => {
+    const key = normalizeInternGroupKey(groupName) || INTERN_STANDARD_GROUP_NAMES[0];
+    return (
+      groupConfigsDraft[key] || {
+        groupName: key,
+        divisionIds: [],
+        defaultTeamName: '',
+        defaultPembimbing: '',
+        defaultTarget: '',
+        defaultScheduleLabel: '',
+      }
+    );
+  };
+
+  const updateGroupDraft = (
+    groupName: string,
+    updater: (cur: InternGroupConfig) => InternGroupConfig
+  ) => {
+    const key = normalizeInternGroupKey(groupName);
+    if (!key) return;
+    setGroupConfigsDraft((prev) => {
+      const current = prev[key] || {
+        groupName: key,
+        divisionIds: [],
+        defaultTeamName: '',
+        defaultPembimbing: '',
+        defaultTarget: '',
+        defaultScheduleLabel: '',
+      };
+      return {
+        ...prev,
+        [key]: {
+          ...updater(current),
+          groupName: key,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    });
+  };
+
+  const handleToggleGroupDivision = (groupName: string, divisionId: string) => {
+    if (!canManagePlacements) return;
+    updateGroupDraft(groupName, (cur) => {
+      const exists = cur.divisionIds.includes(divisionId);
+      const nextDivIds = exists
+        ? cur.divisionIds.filter((id) => id !== divisionId)
+        : [...cur.divisionIds, divisionId];
+      return { ...cur, divisionIds: nextDivIds };
+    });
+  };
+
+  const handleApplyGroupToStudents = (groupName: string) => {
+    if (!canManagePlacements) return;
+    const grp = getGroupDraft(groupName);
+    const grpKey = normalizeInternGroupKey(groupName).toLowerCase();
+    const matchingStudents = students.filter(
+      (st) => normalizeInternGroupKey(st.kelas).toLowerCase() === grpKey
+    );
+    if (matchingStudents.length === 0) {
+      setStatusNotice({
+        type: 'err',
+        text: `Belum ada santri di kelas ${groupName}. Pengaturan kelompok tetap dapat disimpan.`,
+      });
+      return;
+    }
+
+    setPlacementsDraft((prev) => {
+      const next = { ...prev };
+      for (const st of matchingStudents) {
+        const cur = next[st.id] || {
+          studentId: st.id,
+          divisionIds: [],
+          teamName: '',
+          customTarget: '',
+          completedJadwalIds: [],
+          divisionNotes: {},
+          targetRealizations: {},
+        };
+        next[st.id] = {
+          ...cur,
+          divisionIds: [...grp.divisionIds],
+          teamName: grp.defaultTeamName ? grp.defaultTeamName : cur.teamName || '',
+          customTarget: grp.defaultTarget ? grp.defaultTarget : cur.customTarget || '',
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return next;
+    });
+
+    setStatusNotice({
+      type: 'ok',
+      text: `Divisi, tim & target kelompok ${groupName} diterapkan ke ${matchingStudents.length} santri. Klik "Simpan Penempatan & Target Santri" untuk menyimpan permanen ke Google Sheets.`,
+    });
+  };
+
   const handleToggleStudentDivision = (studentId: string, divisionId: string) => {
     if (!canManagePlacements) return;
     updateDraftPlacement(studentId, (cur) => {
@@ -221,20 +368,42 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     setStatusNotice(null);
     try {
       if (onSaveStudentPlacements) {
-        const ok = await onSaveStudentPlacements(placementsDraft);
+        const ok = await onSaveStudentPlacements(placementsDraft, groupConfigsDraft);
         if (ok) {
-          setStatusNotice('Penempatan divisi, tim & target LPJ per santri berhasil disimpan.');
+          setStatusNotice({
+            type: 'ok',
+            text: 'Penempatan divisi, pengaturan kelompok (Putri/Senior/Junior) & target LPJ santri berhasil tersimpan ke Google Sheets.',
+          });
+        } else {
+          setStatusNotice({
+            type: 'err',
+            text: 'Gagal menyinkronkan penempatan ke Google Sheets. Periksa koneksi atau lihat pesan error di atas.',
+          });
         }
       } else if (canManage) {
         const sanitized = sanitizeInternProgramConfig({
           ...draft,
+          groupConfigs: groupConfigsDraft,
           studentPlacements: placementsDraft,
         });
         const ok = await onSaveProgramConfig(sanitized);
         if (ok) {
-          setStatusNotice('Penempatan divisi & target per santri berhasil disimpan.');
+          setStatusNotice({
+            type: 'ok',
+            text: 'Penempatan divisi, kelompok & target per santri berhasil disimpan ke Google Sheets.',
+          });
+        } else {
+          setStatusNotice({
+            type: 'err',
+            text: 'Gagal menyinkronkan penempatan ke Google Sheets.',
+          });
         }
       }
+    } catch (err: any) {
+      setStatusNotice({
+        type: 'err',
+        text: err?.message || 'Gagal menyinkronkan penempatan ke Google Sheets.',
+      });
     } finally {
       setSaving(false);
     }
@@ -247,6 +416,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     try {
       const sanitized = sanitizeInternProgramConfig({
         ...draft,
+        groupConfigs: groupConfigsDraft,
         studentPlacements: placementsDraft,
       });
       setDraft(sanitized);
@@ -257,8 +427,21 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
         setEditingJadwalId(null);
         setEditingTargetIdx(null);
         setEditingScheduleSlotId(null);
-        setStatusNotice('Pengaturan master divisi & jadwal kerja harian PKL berhasil disimpan.');
+        setStatusNotice({
+          type: 'ok',
+          text: 'Pengaturan master divisi, jadwal kerja harian & penempatan kelompok PKL berhasil disimpan ke Google Sheets.',
+        });
+      } else {
+        setStatusNotice({
+          type: 'err',
+          text: 'Gagal menyimpan pengaturan master PKL ke Google Sheets. Coba beberapa saat lagi.',
+        });
       }
+    } catch (err: any) {
+      setStatusNotice({
+        type: 'err',
+        text: err?.message || 'Gagal menyimpan pengaturan master PKL.',
+      });
     } finally {
       setSaving(false);
     }
@@ -269,6 +452,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     const resetCfg = cloneInternProgramConfig(DEFAULT_INTERN_PROGRAM_CONFIG);
     setDraft({
       ...resetCfg,
+      groupConfigs: groupConfigsDraft,
       studentPlacements: placementsDraft,
     });
     setActiveDivId(resetCfg.divisions[0]?.id || '');
@@ -277,9 +461,10 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     setEditingJadwalId(null);
     setEditingTargetIdx(null);
     setEditingScheduleSlotId(null);
-    setStatusNotice(
-      'Panduan master dikembalikan ke Pengaturan Awal PKL (penempatan santri tetap aman). Klik "Simpan Perubahan" untuk menerapkan ke Google Sheets.'
-    );
+    setStatusNotice({
+      type: 'ok',
+      text: 'Panduan master dikembalikan ke Pengaturan Awal PKL (penempatan santri & kelompok tetap aman). Klik "Simpan Perubahan" untuk menerapkan ke Google Sheets.',
+    });
   };
 
   const handleAddDivision = (e: React.FormEvent) => {
@@ -291,6 +476,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
         ? Math.min(365, Math.round(parsedDays))
         : 0;
     const newId = `div_${Date.now().toString(36)}`;
+    const cleanGroups = normalizeInternGroupList(newDivGroups);
     const created: InternDivision = {
       id: newId,
       nama: newDivName.trim(),
@@ -298,6 +484,7 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
       periodeLabel: newDivPeriod.trim(),
       pembagianTim: '',
       catatanSop: '',
+      ...(cleanGroups.length > 0 ? { targetGroups: cleanGroups } : {}),
       subbabs: [],
       jadwalMateri: [],
       targetHasil: [],
@@ -311,11 +498,13 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     setNewDivName('');
     setNewDivDays('');
     setNewDivPeriod('');
+    setNewDivGroups([]);
   };
 
   const handleAddScheduleSlot = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManage || (!newSlotWaktu.trim() && !newSlotKegiatan.trim())) return;
+    const cleanGroups = normalizeInternGroupList(newSlotGroups);
     setDraft((prev) => ({
       ...prev,
       dailySchedule: [
@@ -325,12 +514,14 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
           waktu: newSlotWaktu.trim(),
           kegiatan: newSlotKegiatan.trim(),
           checkable: newSlotCheckable,
+          ...(cleanGroups.length > 0 ? { targetGroups: cleanGroups } : {}),
         },
       ],
     }));
     setNewSlotWaktu('');
     setNewSlotKegiatan('');
     setNewSlotCheckable(true);
+    setNewSlotGroups([]);
   };
 
   const targetModalStudent = useMemo(
@@ -342,13 +533,22 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
     ? getDraftPlacement(targetModalStudent.id)
     : null;
 
+  const targetModalGroupConfig = targetModalStudent
+    ? resolveStudentGroupConfig({ ...draft, groupConfigs: groupConfigsDraft }, targetModalStudent.kelas)
+    : null;
+
   const targetModalDivisions = useMemo(() => {
     if (!targetModalPlacement) return [];
     if (targetModalPlacement.divisionIds.length > 0) {
       return draft.divisions.filter((d) => targetModalPlacement.divisionIds.includes(d.id));
     }
+    if (targetModalGroupConfig && targetModalGroupConfig.divisionIds.length > 0) {
+      const grpSet = new Set(targetModalGroupConfig.divisionIds);
+      const grpDivs = draft.divisions.filter((d) => grpSet.has(d.id));
+      if (grpDivs.length > 0) return grpDivs;
+    }
     return draft.divisions;
-  }, [draft.divisions, targetModalPlacement]);
+  }, [draft.divisions, targetModalPlacement, targetModalGroupConfig]);
 
   return (
     <div className="space-y-4">
@@ -447,115 +647,457 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
         </div>
 
         {statusNotice && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs sm:text-sm font-semibold text-emerald-900 leading-relaxed flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            <span>{statusNotice}</span>
+          <div
+            className={`p-3.5 rounded-xl border text-xs sm:text-sm font-semibold leading-relaxed flex items-start gap-2 ${
+              statusNotice.type === 'err'
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            }`}
+          >
+            <CheckCircle2
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                statusNotice.type === 'err' ? 'text-rose-700' : 'text-emerald-700'
+              }`}
+            />
+            <span>{statusNotice.text}</span>
           </div>
         )}
       </div>
 
       {/* ================= SUB-TAB 1: PENEMPATAN PER SANTRI (DEFAULT) ================= */}
       {subTab === 'placements' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-5">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Cari Santri
-              </label>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={placementSearch}
-                  onChange={(e) => setPlacementSearch(e.target.value)}
-                  placeholder="Nama, ID, atau kelas..."
-                  className="w-full h-11 pl-10 pr-3.5 py-2 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-xl"
-                />
+        <div className="space-y-4">
+          {/* Pengaturan Penempatan & Program Per Kelompok Kelas (MDA Putri · MDA Senior · MDA Junior) */}
+          <div className="bg-white border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
+                  Penempatan &amp; Program Per Kelompok Kelas
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                  Atur divisi, pembimbing, tim, jadwal, dan target baku untuk{' '}
+                  <strong className="text-slate-800">MDA Putri</strong>,{' '}
+                  <strong className="text-slate-800">MDA Senior</strong>, dan{' '}
+                  <strong className="text-slate-800">MDA Junior</strong>. Santri yang belum diatur khusus otomatis mengikuti pengaturan kelompoknya.
+                </p>
               </div>
             </div>
-            <div className="sm:col-span-4">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Filter Kelas
-              </label>
-              <select
-                value={placementClassFilter}
-                onChange={(e) => setPlacementClassFilter(e.target.value)}
-                className="w-full h-11 px-3 py-2 text-base sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl"
-              >
-                <option value="ALL">Semua Kelas ({students.length} Santri)</option>
-                {dynamicClasses.map((cls) => (
-                  <option key={cls.key} value={cls.name}>
-                    {cls.name} ({cls.count})
-                  </option>
-                ))}
-              </select>
+
+            {/* Pills Kelompok */}
+            <div className="flex flex-wrap gap-1.5">
+              {availableGroupNames.map((gName) => {
+                const isSelected =
+                  normalizeInternGroupKey(selectedGroupName).toLowerCase() ===
+                  normalizeInternGroupKey(gName).toLowerCase();
+                const gCfg = getGroupDraft(gName);
+                const memberCount = students.filter(
+                  (st) =>
+                    normalizeInternGroupKey(st.kelas).toLowerCase() ===
+                    normalizeInternGroupKey(gName).toLowerCase()
+                ).length;
+                return (
+                  <button
+                    key={`grp-pill-${gName}`}
+                    type="button"
+                    onClick={() => setSelectedGroupName(gName)}
+                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors ${
+                      isSelected
+                        ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A] shadow-xs'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <span>{gName}</span>
+                    <span
+                      className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                        isSelected ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {gCfg.divisionIds.length} div · {memberCount} santri
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <div className="sm:col-span-3 text-xs text-slate-500 sm:text-right pb-2">
-              <span className="font-bold text-emerald-800 tabular-nums">
-                {placedStudentsCount} / {students.length}
-              </span>{' '}
-              santri sudah ditempatkan divisi
-            </div>
+
+            {(() => {
+              const activeGroupCfg = getGroupDraft(selectedGroupName);
+              const matchingCount = students.filter(
+                (st) =>
+                  normalizeInternGroupKey(st.kelas).toLowerCase() ===
+                  normalizeInternGroupKey(selectedGroupName).toLowerCase()
+              ).length;
+
+              return (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/80 border border-slate-200 space-y-3.5">
+                  <div>
+                    <div className="text-xs font-bold text-slate-700 mb-1.5">
+                      Divisi PKL Aktif untuk Kelompok {selectedGroupName}:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {draft.divisions.map((div) => {
+                        const active = activeGroupCfg.divisionIds.includes(div.id);
+                        return (
+                          <button
+                            key={`grp-${selectedGroupName}-div-${div.id}`}
+                            type="button"
+                            disabled={!canManagePlacements}
+                            onClick={() => handleToggleGroupDivision(selectedGroupName, div.id)}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-65 ${
+                              active
+                                ? 'bg-emerald-600 border-emerald-700 text-white'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            <span>{div.nama}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Tim Default ({selectedGroupName})
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canManagePlacements}
+                        value={activeGroupCfg.defaultTeamName || ''}
+                        onChange={(e) =>
+                          updateGroupDraft(selectedGroupName, (cur) => ({
+                            ...cur,
+                            defaultTeamName: e.target.value,
+                          }))
+                        }
+                        placeholder="Misal: Tim Putri A"
+                        className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Pembimbing Default
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canManagePlacements}
+                        value={activeGroupCfg.defaultPembimbing || ''}
+                        onChange={(e) =>
+                          updateGroupDraft(selectedGroupName, (cur) => ({
+                            ...cur,
+                            defaultPembimbing: e.target.value,
+                          }))
+                        }
+                        placeholder="Nama Pembimbing / Ustadz"
+                        className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Jadwal / Periode Default
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canManagePlacements}
+                        value={activeGroupCfg.defaultScheduleLabel || ''}
+                        onChange={(e) =>
+                          updateGroupDraft(selectedGroupName, (cur) => ({
+                            ...cur,
+                            defaultScheduleLabel: e.target.value,
+                          }))
+                        }
+                        placeholder="Misal: 1 Des – 9 Jan"
+                        className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Target Khusus Kelompok
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!canManagePlacements}
+                        value={activeGroupCfg.defaultTarget || ''}
+                        onChange={(e) =>
+                          updateGroupDraft(selectedGroupName, (cur) => ({
+                            ...cur,
+                            defaultTarget: e.target.value,
+                          }))
+                        }
+                        placeholder="Opsional target kelompok..."
+                        className="w-full h-10 px-3 py-1.5 text-base sm:text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                      />
+                    </div>
+                  </div>
+
+                  {canManagePlacements && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                      <span className="text-xs text-slate-500">
+                        Terapkan ke {matchingCount} santri di kelas {selectedGroupName} atau simpan langsung sebagai default kelompok.
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleApplyGroupToStudents(selectedGroupName)}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#E8FAF3] hover:bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Users className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Terapkan ke Semua Santri {selectedGroupName}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
-          {!canManagePlacements && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex items-center gap-2">
-              <Lock className="w-4 h-4 shrink-0" />
-              <span>Mode baca saja. Hubungi Admin atau Pembimbing untuk mengubah penempatan.</span>
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-5">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Cari Santri
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={placementSearch}
+                    onChange={(e) => setPlacementSearch(e.target.value)}
+                    placeholder="Nama, ID, atau kelas..."
+                    className="w-full h-11 pl-10 pr-3.5 py-2 text-base sm:text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Filter Kelas
+                </label>
+                <select
+                  value={placementClassFilter}
+                  onChange={(e) => setPlacementClassFilter(e.target.value)}
+                  className="w-full h-11 px-3 py-2 text-base sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl"
+                >
+                  <option value="ALL">Semua Kelas ({students.length} Santri)</option>
+                  {dynamicClasses.map((cls) => (
+                    <option key={cls.key} value={cls.name}>
+                      {cls.name} ({cls.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3 text-xs text-slate-500 sm:text-right pb-2">
+                <span className="font-bold text-emerald-800 tabular-nums">
+                  {placedStudentsCount} / {students.length}
+                </span>{' '}
+                santri terhubung divisi
+              </div>
             </div>
-          )}
 
-          {/* Desktop Table */}
-          <div className="hidden lg:block overflow-x-auto border border-slate-200 rounded-2xl">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
-                  <th className="py-3 px-4 w-[20%]">Santri</th>
-                  <th className="py-3 px-3 w-[34%]">Divisi Aktif Santri (Bisa Multi-Pilih)</th>
-                  <th className="py-3 px-3 w-[14%]">Tim (Opsional)</th>
-                  <th className="py-3 px-3 w-[18%]">Target Khusus Santri</th>
-                  <th className="py-3 px-4 w-[14%] text-right">Target LPJ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredPlacementStudents.map((st) => {
-                  const pl = getDraftPlacement(st.id);
-                  const achievedCount = Object.values(pl.targetRealizations || {}).filter(
-                    (r) => r.status === 'tercapai'
-                  ).length;
+            {!canManagePlacements && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>Mode baca saja. Hubungi Admin atau Pembimbing untuk mengubah penempatan.</span>
+              </div>
+            )}
 
-                  return (
-                    <tr key={st.id} className="hover:bg-slate-50/70 align-top">
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900">{st.nama}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          <span className="font-mono">{st.nisnMda}</span> · {st.kelas}
+            {/* Desktop Table */}
+            <div className="hidden lg:block overflow-x-auto border border-slate-200 rounded-2xl">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+                    <th className="py-3 px-4 w-[20%]">Santri</th>
+                    <th className="py-3 px-3 w-[34%]">Divisi Aktif Santri (Bisa Multi-Pilih)</th>
+                    <th className="py-3 px-3 w-[14%]">Tim (Opsional)</th>
+                    <th className="py-3 px-3 w-[18%]">Target Khusus Santri</th>
+                    <th className="py-3 px-4 w-[14%] text-right">Target LPJ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredPlacementStudents.map((st) => {
+                    const pl = getDraftPlacement(st.id);
+                    const grpCfg = resolveStudentGroupConfig(
+                      { ...draft, groupConfigs: groupConfigsDraft },
+                      st.kelas
+                    );
+                    const inheritsGroup =
+                      pl.divisionIds.length === 0 && (grpCfg?.divisionIds?.length || 0) > 0;
+                    const achievedCount = Object.values(pl.targetRealizations || {}).filter(
+                      (r) => r.status === 'tercapai'
+                    ).length;
+
+                    return (
+                      <tr key={st.id} className="hover:bg-slate-50/70 align-top">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900">{st.nama}</div>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            <span className="font-mono">{st.nisnMda}</span> · {st.kelas}
+                          </div>
+                          {inheritsGroup && (
+                            <div className="mt-1 inline-block px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                              Ikut Kelompok {st.kelas}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {draft.divisions.map((div) => {
+                              const directActive = pl.divisionIds.includes(div.id);
+                              const inheritedActive =
+                                inheritsGroup && (grpCfg?.divisionIds || []).includes(div.id);
+                              return (
+                                <button
+                                  key={div.id}
+                                  type="button"
+                                  disabled={!canManagePlacements}
+                                  onClick={() => handleToggleStudentDivision(st.id, div.id)}
+                                  className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-65 ${
+                                    directActive
+                                      ? 'bg-emerald-600 border-emerald-700 text-white'
+                                      : inheritedActive
+                                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  {(directActive || inheritedActive) && (
+                                    <Check className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span>{div.nama.replace(/^Divisi\s+/i, '')}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <input
+                            type="text"
+                            disabled={!canManagePlacements}
+                            value={pl.teamName || ''}
+                            onChange={(e) =>
+                              updateDraftPlacement(st.id, (cur) => ({
+                                ...cur,
+                                teamName: e.target.value,
+                              }))
+                            }
+                            placeholder={grpCfg?.defaultTeamName || 'Misal: Tim A'}
+                            className="w-full h-10 px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-3 px-3">
+                          <input
+                            type="text"
+                            disabled={!canManagePlacements}
+                            value={pl.customTarget || ''}
+                            onChange={(e) =>
+                              updateDraftPlacement(st.id, (cur) => ({
+                                ...cur,
+                                customTarget: e.target.value,
+                              }))
+                            }
+                            placeholder={grpCfg?.defaultTarget || 'Opsional...'}
+                            className="w-full h-10 px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setTargetModalStudentId(st.id)}
+                            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E8FAF3] hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5"
+                          >
+                            <ClipboardCheck className="w-4 h-4 text-emerald-700" />
+                            <span>
+                              Realisasi
+                              {achievedCount > 0 ? ` (${achievedCount}✓)` : ''}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile & Tablet Cards */}
+            <div className="lg:hidden space-y-3">
+              {filteredPlacementStudents.map((st) => {
+                const pl = getDraftPlacement(st.id);
+                const grpCfg = resolveStudentGroupConfig(
+                  { ...draft, groupConfigs: groupConfigsDraft },
+                  st.kelas
+                );
+                const inheritsGroup =
+                  pl.divisionIds.length === 0 && (grpCfg?.divisionIds?.length || 0) > 0;
+                const achievedCount = Object.values(pl.targetRealizations || {}).filter(
+                  (r) => r.status === 'tercapai'
+                ).length;
+
+                return (
+                  <div
+                    key={st.id}
+                    className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm sm:text-base text-slate-900 truncate">
+                          {st.nama}
                         </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {draft.divisions.map((div) => {
-                            const active = pl.divisionIds.includes(div.id);
-                            return (
-                              <button
-                                key={div.id}
-                                type="button"
-                                disabled={!canManagePlacements}
-                                onClick={() => handleToggleStudentDivision(st.id, div.id)}
-                                className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-65 ${
-                                  active
-                                    ? 'bg-emerald-600 border-emerald-700 text-white'
-                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-emerald-50'
-                                }`}
-                              >
-                                {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                                <span>{div.nama.replace(/^Divisi\s+/i, '')}</span>
-                              </button>
-                            );
-                          })}
+                        <div className="text-xs text-slate-500">
+                          {st.nisnMda} · {st.kelas}
                         </div>
-                      </td>
-                      <td className="py-3 px-3">
+                        {inheritsGroup && (
+                          <div className="mt-1 inline-block px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                            Ikut Kelompok {st.kelas}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTargetModalStudentId(st.id)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#E8FAF3] border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Realisasi LPJ{achievedCount > 0 ? ` (${achievedCount}✓)` : ''}</span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="text-xs font-semibold text-slate-600 mb-1.5">
+                        Divisi Aktif Santri:
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {draft.divisions.map((div) => {
+                          const directActive = pl.divisionIds.includes(div.id);
+                          const inheritedActive =
+                            inheritsGroup && (grpCfg?.divisionIds || []).includes(div.id);
+                          return (
+                            <button
+                              key={div.id}
+                              type="button"
+                              disabled={!canManagePlacements}
+                              onClick={() => handleToggleStudentDivision(st.id, div.id)}
+                              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 ${
+                                directActive
+                                  ? 'bg-emerald-600 border-emerald-700 text-white'
+                                  : inheritedActive
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {(directActive || inheritedActive) && <Check className="w-3.5 h-3.5" />}
+                              <span>{div.nama.replace(/^Divisi\s+/i, '')}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Tim (Opsional)
+                        </label>
                         <input
                           type="text"
                           disabled={!canManagePlacements}
@@ -566,11 +1108,14 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                               teamName: e.target.value,
                             }))
                           }
-                          placeholder="Misal: Tim A"
-                          className="w-full h-10 px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                          placeholder={grpCfg?.defaultTeamName || 'Misal: Tim A'}
+                          className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
                         />
-                      </td>
-                      <td className="py-3 px-3">
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">
+                          Target Khusus Santri (Opsional)
+                        </label>
                         <input
                           type="text"
                           disabled={!canManagePlacements}
@@ -581,130 +1126,15 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                               customTarget: e.target.value,
                             }))
                           }
-                          placeholder="Opsional..."
-                          className="w-full h-10 px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-xl disabled:bg-slate-100"
+                          placeholder={grpCfg?.defaultTarget || 'Opsional...'}
+                          className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
                         />
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setTargetModalStudentId(st.id)}
-                          className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#E8FAF3] hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5"
-                        >
-                          <ClipboardCheck className="w-4 h-4 text-emerald-700" />
-                          <span>
-                            Realisasi
-                            {achievedCount > 0 ? ` (${achievedCount}✓)` : ''}
-                          </span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile & Tablet Cards */}
-          <div className="lg:hidden space-y-3">
-            {filteredPlacementStudents.map((st) => {
-              const pl = getDraftPlacement(st.id);
-              const achievedCount = Object.values(pl.targetRealizations || {}).filter(
-                (r) => r.status === 'tercapai'
-              ).length;
-
-              return (
-                <div
-                  key={st.id}
-                  className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-bold text-sm sm:text-base text-slate-900 truncate">
-                        {st.nama}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {st.nisnMda} · {st.kelas}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setTargetModalStudentId(st.id)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#E8FAF3] border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1 shrink-0"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Realisasi LPJ{achievedCount > 0 ? ` (${achievedCount}✓)` : ''}</span>
-                    </button>
                   </div>
-
-                  <div>
-                    <div className="text-xs font-semibold text-slate-600 mb-1.5">
-                      Divisi Aktif Santri:
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {draft.divisions.map((div) => {
-                        const active = pl.divisionIds.includes(div.id);
-                        return (
-                          <button
-                            key={div.id}
-                            type="button"
-                            disabled={!canManagePlacements}
-                            onClick={() => handleToggleStudentDivision(st.id, div.id)}
-                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 ${
-                              active
-                                ? 'bg-emerald-600 border-emerald-700 text-white'
-                                : 'bg-white border-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {active && <Check className="w-3.5 h-3.5" />}
-                            <span>{div.nama.replace(/^Divisi\s+/i, '')}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Tim (Opsional)
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!canManagePlacements}
-                        value={pl.teamName || ''}
-                        onChange={(e) =>
-                          updateDraftPlacement(st.id, (cur) => ({
-                            ...cur,
-                            teamName: e.target.value,
-                          }))
-                        }
-                        placeholder="Misal: Tim A"
-                        className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        Target Khusus Santri (Opsional)
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!canManagePlacements}
-                        value={pl.customTarget || ''}
-                        onChange={(e) =>
-                          updateDraftPlacement(st.id, (cur) => ({
-                            ...cur,
-                            customTarget: e.target.value,
-                          }))
-                        }
-                        placeholder="Opsional..."
-                        className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -772,60 +1202,100 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
             {showAddDivForm && canManage && (
               <form
                 onSubmit={handleAddDivision}
-                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
               >
-                <div className="sm:col-span-5">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Nama Divisi Baru
-                  </label>
-                  <input
-                    type="text"
-                    value={newDivName}
-                    onChange={(e) => setNewDivName(e.target.value)}
-                    placeholder="Contoh: Divisi Desain & Percetakan"
-                    className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-5">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nama Divisi Baru
+                    </label>
+                    <input
+                      type="text"
+                      value={newDivName}
+                      onChange={(e) => setNewDivName(e.target.value)}
+                      placeholder="Contoh: Divisi Desain & Percetakan"
+                      className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Target Hari (Opsional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={365}
+                      value={newDivDays}
+                      onChange={(e) => setNewDivDays(e.target.value)}
+                      placeholder="Fleksibel"
+                      className="w-full h-11 px-3 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Periode (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={newDivPeriod}
+                      onChange={(e) => setNewDivPeriod(e.target.value)}
+                      placeholder="Contoh: 1 Des – 9 Jan"
+                      className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex gap-1.5">
+                    <button
+                      type="submit"
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                    >
+                      Tambah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddDivForm(false)}
+                      className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-bold"
+                    >
+                      Batal
+                    </button>
+                  </div>
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Target Hari (Opsional)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={365}
-                    value={newDivDays}
-                    onChange={(e) => setNewDivDays(e.target.value)}
-                    placeholder="Fleksibel"
-                    className="w-full h-11 px-3 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-xl"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Periode (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={newDivPeriod}
-                    onChange={(e) => setNewDivPeriod(e.target.value)}
-                    placeholder="Contoh: 1 Des – 9 Jan"
-                    className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex gap-1.5">
-                  <button
-                    type="submit"
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-                  >
-                    Tambah
-                  </button>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/80">
+                  <span className="text-xs font-semibold text-slate-600 mr-1">Kelompok Tujuan:</span>
                   <button
                     type="button"
-                    onClick={() => setShowAddDivForm(false)}
-                    className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-bold"
+                    onClick={() => setNewDivGroups([])}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-bold ${
+                      newDivGroups.length === 0
+                        ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
                   >
-                    Batal
+                    Semua Kelompok
                   </button>
+                  {availableGroupNames.map((gName) => {
+                    const active = newDivGroups.includes(gName);
+                    return (
+                      <button
+                        key={`new-div-grp-${gName}`}
+                        type="button"
+                        onClick={() =>
+                          setNewDivGroups((prev) =>
+                            prev.includes(gName)
+                              ? prev.filter((x) => x !== gName)
+                              : [...prev, gName]
+                          )
+                        }
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-bold ${
+                          active
+                            ? 'bg-emerald-600 border-emerald-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {active ? '✓ ' : ''}
+                        {gName}
+                      </button>
+                    );
+                  })}
                 </div>
               </form>
             )}
@@ -856,6 +1326,11 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                         {activeDivision.durasiHari <= 0 && !activeDivision.periodeLabel && (
                           <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">
                             Periode Fleksibel (Sesuai Jadwal Santri)
+                          </span>
+                        )}
+                        {activeDivision.targetGroups && activeDivision.targetGroups.length > 0 && (
+                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+                            Kelompok: {activeDivision.targetGroups.join(', ')}
                           </span>
                         )}
                       </div>
@@ -993,6 +1468,59 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                           }
                           className="w-full px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
                         />
+                      </div>
+                      <div className="sm:col-span-12">
+                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                          Cakupan Kelompok Kelas (Opsional — Default Semua Kelompok)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDivision(activeDivision.id, (d) => ({
+                                ...d,
+                                targetGroups: undefined,
+                              }))
+                            }
+                            className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold ${
+                              !activeDivision.targetGroups || activeDivision.targetGroups.length === 0
+                                ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                                : 'bg-white border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            Semua Kelompok
+                          </button>
+                          {availableGroupNames.map((gName) => {
+                            const curGroups = activeDivision.targetGroups || [];
+                            const active = curGroups.includes(gName);
+                            return (
+                              <button
+                                key={`edit-div-grp-${gName}`}
+                                type="button"
+                                onClick={() =>
+                                  updateDivision(activeDivision.id, (d) => {
+                                    const prevG = d.targetGroups || [];
+                                    const nextG = prevG.includes(gName)
+                                      ? prevG.filter((x) => x !== gName)
+                                      : [...prevG, gName];
+                                    return {
+                                      ...d,
+                                      targetGroups: nextG.length > 0 ? nextG : undefined,
+                                    };
+                                  })
+                                }
+                                className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold ${
+                                  active
+                                    ? 'bg-emerald-600 border-emerald-700 text-white'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {active ? '✓ ' : ''}
+                                {gName}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                     <div className="flex justify-end">
@@ -1205,9 +1733,10 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                                 ...d,
                                 jadwalMateri: buildGeneralFourStagesForDivision(d.id, d.nama),
                               }));
-                              setStatusNotice(
-                                `Jadwal ${activeDivision.nama} diringkas menjadi 4 Tahap Umum. Klik "Simpan Perubahan" untuk menyimpan.`
-                              );
+                              setStatusNotice({
+                                type: 'ok',
+                                text: `Jadwal ${activeDivision.nama} diringkas menjadi 4 Tahap Umum. Klik "Simpan Perubahan" untuk menyimpan.`,
+                              });
                             }}
                             className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-100"
                           >
@@ -1547,6 +2076,45 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                               />
                               <span>Tampilkan di ceklis harian santri</span>
                             </label>
+                            <div className="flex flex-wrap items-center gap-1 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => updateSlot({ targetGroups: undefined })}
+                                className={`min-h-[28px] px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                                  !slot.targetGroups || slot.targetGroups.length === 0
+                                    ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                                    : 'bg-white border-slate-200 text-slate-600'
+                                }`}
+                              >
+                                Semua Kelompok
+                              </button>
+                              {availableGroupNames.map((gName) => {
+                                const active = (slot.targetGroups || []).includes(gName);
+                                return (
+                                  <button
+                                    key={`slot-edit-grp-${slot.id}-${gName}`}
+                                    type="button"
+                                    onClick={() => {
+                                      const prevG = slot.targetGroups || [];
+                                      const nextG = prevG.includes(gName)
+                                        ? prevG.filter((x) => x !== gName)
+                                        : [...prevG, gName];
+                                      updateSlot({
+                                        targetGroups: nextG.length > 0 ? nextG : undefined,
+                                      });
+                                    }}
+                                    className={`min-h-[28px] px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                                      active
+                                        ? 'bg-emerald-600 border-emerald-700 text-white'
+                                        : 'bg-white border-slate-200 text-slate-600'
+                                    }`}
+                                  >
+                                    {active ? '✓ ' : ''}
+                                    {gName}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </td>
                           <td className="py-2 px-4 text-right align-top">
                             <button
@@ -1568,6 +2136,11 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                             {slot.checkable === false && (
                               <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 text-[11px] font-semibold text-slate-500">
                                 Info saja
+                              </span>
+                            )}
+                            {slot.targetGroups && slot.targetGroups.length > 0 && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                                {slot.targetGroups.join(', ')}
                               </span>
                             )}
                           </td>
@@ -1639,49 +2212,89 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
           {canManage && (
             <form
               onSubmit={handleAddScheduleSlot}
-              className="p-3.5 rounded-xl bg-[#E8FAF3]/60 border border-emerald-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+              className="p-3.5 rounded-xl bg-[#E8FAF3]/60 border border-emerald-200 space-y-2.5"
             >
-              <div className="sm:col-span-3">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  + Tambah Jam (Waktu)
-                </label>
-                <input
-                  type="text"
-                  value={newSlotWaktu}
-                  onChange={(e) => setNewSlotWaktu(e.target.value)}
-                  placeholder="15.30–16.00"
-                  className="w-full h-11 px-3 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-xl"
-                />
-              </div>
-              <div className="sm:col-span-5">
-                <label className="block text-xs font-bold text-slate-700 mb-1">Kegiatan</label>
-                <input
-                  type="text"
-                  value={newSlotKegiatan}
-                  onChange={(e) => setNewSlotKegiatan(e.target.value)}
-                  placeholder="Contoh: Kebersihan area kerja"
-                  className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
-                />
-              </div>
-              <div className="sm:col-span-2 flex items-center h-11">
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    + Tambah Jam (Waktu)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={newSlotCheckable}
-                    onChange={(e) => setNewSlotCheckable(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-600 rounded"
+                    type="text"
+                    value={newSlotWaktu}
+                    onChange={(e) => setNewSlotWaktu(e.target.value)}
+                    placeholder="15.30–16.00"
+                    className="w-full h-11 px-3 py-2 text-base sm:text-sm font-mono bg-white border border-slate-200 rounded-xl"
                   />
-                  <span>Ceklis</span>
-                </label>
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Kegiatan</label>
+                  <input
+                    type="text"
+                    value={newSlotKegiatan}
+                    onChange={(e) => setNewSlotKegiatan(e.target.value)}
+                    placeholder="Contoh: Kebersihan area kerja"
+                    className="w-full h-11 px-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div className="sm:col-span-2 flex items-center h-11">
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newSlotCheckable}
+                      onChange={(e) => setNewSlotCheckable(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600 rounded"
+                    />
+                    <span>Ceklis</span>
+                  </label>
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Tambah Jam</span>
+                  </button>
+                </div>
               </div>
-              <div className="sm:col-span-2">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70">
+                <span className="text-xs font-semibold text-slate-600 mr-1">Kelompok Tujuan:</span>
                 <button
-                  type="submit"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1"
+                  type="button"
+                  onClick={() => setNewSlotGroups([])}
+                  className={`min-h-[30px] px-2.5 py-0.5 rounded-lg border text-xs font-bold ${
+                    newSlotGroups.length === 0
+                      ? 'bg-[#0E2228] border-[#0E2228] text-[#1DF27A]'
+                      : 'bg-white border-slate-200 text-slate-600'
+                  }`}
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Tambah Jam</span>
+                  Semua Kelompok
                 </button>
+                {availableGroupNames.map((gName) => {
+                  const active = newSlotGroups.includes(gName);
+                  return (
+                    <button
+                      key={`new-slot-grp-${gName}`}
+                      type="button"
+                      onClick={() =>
+                        setNewSlotGroups((prev) =>
+                          prev.includes(gName)
+                            ? prev.filter((x) => x !== gName)
+                            : [...prev, gName]
+                        )
+                      }
+                      className={`min-h-[30px] px-2.5 py-0.5 rounded-lg border text-xs font-bold ${
+                        active
+                          ? 'bg-emerald-600 border-emerald-700 text-white'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}
+                      {gName}
+                    </button>
+                  );
+                })}
               </div>
             </form>
           )}
@@ -1720,11 +2333,20 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
               </button>
             </div>
 
-            {targetModalPlacement.divisionIds.length === 0 && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                Santri ini belum dipilih divisinya, sehingga seluruh divisi PKL ditampilkan. Pilih divisi santri di tabel penempatan agar target LPJ lebih terfokus.
-              </div>
-            )}
+            {targetModalPlacement.divisionIds.length === 0 &&
+              (targetModalGroupConfig?.divisionIds?.length || 0) > 0 && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                  Menampilkan divisi sesuai penempatan kelompok{' '}
+                  <strong>{targetModalStudent.kelas}</strong>.
+                </div>
+              )}
+
+            {targetModalPlacement.divisionIds.length === 0 &&
+              (!targetModalGroupConfig || targetModalGroupConfig.divisionIds.length === 0) && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Santri maupun kelompoknya belum dipilih divisinya, sehingga seluruh divisi PKL ditampilkan. Pilih divisi santri atau kelompok di menu penempatan agar target LPJ lebih terfokus.
+                </div>
+              )}
 
             <div className="space-y-4">
               {targetModalDivisions.map((div) => (

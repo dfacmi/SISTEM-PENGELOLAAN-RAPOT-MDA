@@ -4,9 +4,11 @@ import {
 } from '../data/seedData';
 import type {
   BrandingTemplateConfig,
+  GradeWeights,
   InternDailyLog,
   InternDailyScheduleSlot,
   InternDivision,
+  InternGroupConfig,
   InternHourlyBlocks,
   InternProfile,
   InternProgramConfig,
@@ -17,6 +19,70 @@ import type {
   InternTrackerItem,
   InternTrackerMode,
 } from '../types/mda';
+
+export const INTERN_STANDARD_GROUP_NAMES = [
+  'MDA Putri',
+  'MDA Senior',
+  'MDA Junior',
+] as const;
+
+export const INTERN_PROGRAM_CONFIG_CARRIER_ID = '__MDA_INTERN_PROGRAM_CONFIG__';
+export const GRADE_WEIGHTS_CONFIG_CARRIER_ID = '__MDA_GRADE_WEIGHTS_CONFIG__';
+export const TRACKER_ITEMS_CONFIG_CARRIER_ID = '__MDA_TRACKER_ITEMS_CONFIG__';
+
+export function isSystemConfigCarrierProfile(
+  p?: Partial<InternProfile> | null
+): boolean {
+  if (!p) return false;
+  const id = String(p.id || '').trim();
+  const sid = String(p.studentId || '').trim();
+  return (
+    id.startsWith('__MDA_') ||
+    sid.startsWith('__MDA_') ||
+    id === INTERN_PROGRAM_CONFIG_CARRIER_ID ||
+    sid === INTERN_PROGRAM_CONFIG_CARRIER_ID ||
+    id === GRADE_WEIGHTS_CONFIG_CARRIER_ID ||
+    sid === GRADE_WEIGHTS_CONFIG_CARRIER_ID ||
+    id === TRACKER_ITEMS_CONFIG_CARRIER_ID ||
+    sid === TRACKER_ITEMS_CONFIG_CARRIER_ID
+  );
+}
+
+export function normalizeInternGroupKey(raw?: string | null): string {
+  const clean = String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!clean) return '';
+  if (/^mda\s*putri$/i.test(clean) || /\bputri\b/i.test(clean)) return 'MDA Putri';
+  if (/^mda\s*senior$/i.test(clean) || /\bsenior\b/i.test(clean)) return 'MDA Senior';
+  if (/^mda\s*junior$/i.test(clean) || /\bjunior\b/i.test(clean)) return 'MDA Junior';
+  return clean;
+}
+
+export function normalizeInternGroupList(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const key = normalizeInternGroupKey(String(item || ''));
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+export function matchesInternGroup(
+  targetGroups?: string[] | null,
+  studentClass?: string | null
+): boolean {
+  if (!Array.isArray(targetGroups) || targetGroups.length === 0) return true;
+  const normalizedTargets = normalizeInternGroupList(targetGroups);
+  if (normalizedTargets.length === 0) return true;
+  const normalizedStudentGroup = normalizeInternGroupKey(studentClass);
+  if (!normalizedStudentGroup) return true;
+  return normalizedTargets.includes(normalizedStudentGroup);
+}
 
 export interface HourlyBlockDefinition {
   key: keyof InternHourlyBlocks;
@@ -580,19 +646,54 @@ export function cloneStudentPlacements(
   return result;
 }
 
+export function cloneGroupConfigs(
+  raw?: Record<string, InternGroupConfig> | null
+): Record<string, InternGroupConfig> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, InternGroupConfig> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!val || typeof val !== 'object') continue;
+    const groupName = normalizeInternGroupKey(val.groupName || key);
+    if (!groupName) continue;
+    result[groupName] = {
+      groupName,
+      divisionIds: Array.isArray(val.divisionIds)
+        ? val.divisionIds.map((id) => String(id || '').trim()).filter(Boolean)
+        : [],
+      ...(val.defaultTeamName ? { defaultTeamName: String(val.defaultTeamName) } : {}),
+      ...(val.defaultPembimbing ? { defaultPembimbing: String(val.defaultPembimbing) } : {}),
+      ...(val.defaultTarget ? { defaultTarget: String(val.defaultTarget) } : {}),
+      ...(val.defaultScheduleLabel
+        ? { defaultScheduleLabel: String(val.defaultScheduleLabel) }
+        : {}),
+      ...(val.updatedAt ? { updatedAt: String(val.updatedAt) } : {}),
+    };
+  }
+  return result;
+}
+
 export function cloneInternProgramConfig(
   cfg?: InternProgramConfig | null
 ): InternProgramConfig {
-  const source = cfg || DEFAULT_INTERN_PROGRAM_CONFIG;
+  const safe = normalizeInternProgram(cfg, DEFAULT_INTERN_PROGRAM_CONFIG);
   return {
-    dailySchedule: (source.dailySchedule || []).map((s) => ({ ...s })),
-    divisions: (source.divisions || []).map((d) => ({
+    dailySchedule: safe.dailySchedule.map((s) => ({
+      ...s,
+      ...(s.targetGroups && s.targetGroups.length > 0
+        ? { targetGroups: [...s.targetGroups] }
+        : {}),
+    })),
+    divisions: safe.divisions.map((d) => ({
       ...d,
+      ...(d.targetGroups && d.targetGroups.length > 0
+        ? { targetGroups: [...d.targetGroups] }
+        : {}),
       subbabs: (d.subbabs || []).map((sb) => ({ ...sb })),
       jadwalMateri: (d.jadwalMateri || []).map((jm) => ({ ...jm })),
       targetHasil: [...(d.targetHasil || [])],
     })),
-    studentPlacements: cloneStudentPlacements(source.studentPlacements),
+    groupConfigs: cloneGroupConfigs(safe.groupConfigs),
+    studentPlacements: cloneStudentPlacements(safe.studentPlacements),
   };
 }
 
@@ -667,24 +768,59 @@ export function buildGeneralFourStagesForDivision(
   ];
 }
 
-export function sanitizeInternProgramConfig(
-  raw?: Partial<InternProgramConfig> | null
+export function normalizeInternProgram(
+  rawInput?: unknown,
+  fallbackInput?: InternProgramConfig | null
 ): InternProgramConfig {
-  const fallback = DEFAULT_INTERN_PROGRAM_CONFIG;
+  const fallback =
+    fallbackInput &&
+    typeof fallbackInput === 'object' &&
+    Array.isArray(fallbackInput.divisions) &&
+    fallbackInput.divisions.length > 0 &&
+    Array.isArray(fallbackInput.dailySchedule) &&
+    fallbackInput.dailySchedule.length > 0
+      ? fallbackInput
+      : DEFAULT_INTERN_PROGRAM_CONFIG;
+
+  let raw: Partial<InternProgramConfig> | null = null;
+  if (typeof rawInput === 'string') {
+    try {
+      const parsed = JSON.parse(rawInput);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        raw = parsed as Partial<InternProgramConfig>;
+      }
+    } catch {
+      raw = null;
+    }
+  } else if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+    raw = rawInput as Partial<InternProgramConfig>;
+  }
+
   const rawSchedule = Array.isArray(raw?.dailySchedule)
     ? raw!.dailySchedule
     : fallback.dailySchedule;
-  const dailySchedule: InternDailyScheduleSlot[] = rawSchedule
-    .map((slot, idx) => ({
-      id: String(slot?.id || `slot-${idx + 1}`).trim().slice(0, 64),
-      waktu: String(slot?.waktu || '').trim().slice(0, 40),
-      kegiatan: String(slot?.kegiatan || '').trim().slice(0, 160),
-      checkable: slot?.checkable !== false,
-    }))
+  const dailySchedule: InternDailyScheduleSlot[] = (Array.isArray(rawSchedule) ? rawSchedule : [])
+    .map((slot, idx) => {
+      const targetGroups = normalizeInternGroupList(slot?.targetGroups);
+      return {
+        id: String(slot?.id || `slot-${idx + 1}`).trim().slice(0, 64),
+        waktu: String(slot?.waktu || '').trim().slice(0, 40),
+        kegiatan: String(slot?.kegiatan || '').trim().slice(0, 160),
+        checkable: slot?.checkable !== false,
+        ...(targetGroups.length > 0 ? { targetGroups } : {}),
+      };
+    })
     .filter((slot) => slot.waktu.length > 0 || slot.kegiatan.length > 0);
 
+  const safeDailySchedule =
+    dailySchedule.length > 0
+      ? dailySchedule
+      : (fallback.dailySchedule || DEFAULT_INTERN_PROGRAM_CONFIG.dailySchedule).map((s) => ({
+          ...s,
+        }));
+
   const rawDivisions = Array.isArray(raw?.divisions) ? raw!.divisions : fallback.divisions;
-  const divisions: InternDivision[] = rawDivisions
+  const divisions: InternDivision[] = (Array.isArray(rawDivisions) ? rawDivisions : [])
     .map((div, dIdx) => {
       const divId = String(div?.id || `div-${dIdx + 1}`).trim().slice(0, 80);
       const durasiNum = Number(div?.durasiHari);
@@ -704,7 +840,7 @@ export function sanitizeInternProgramConfig(
         }))
         .filter((jm) => jm.periode.length > 0 || jm.materi.length > 0);
 
-      const fallbackMatch = fallback.divisions.find((d) => d.id === divId);
+      const fallbackMatch = DEFAULT_INTERN_PROGRAM_CONFIG.divisions.find((d) => d.id === divId);
       const jadwalMateri =
         fallbackMatch && isLegacySeededJadwal(divId, rawJadwalMateri)
           ? fallbackMatch.jadwalMateri.map((jm) => ({ ...jm }))
@@ -726,6 +862,8 @@ export function sanitizeInternProgramConfig(
           rawPeriodeLabel === '14 Hari (Bulan 2 · Minggu 3–4)' &&
           durasiNum === 14);
 
+      const targetGroups = normalizeInternGroupList(div?.targetGroups);
+
       return {
         id: divId,
         nama: String(div?.nama || '').trim().slice(0, 140),
@@ -737,6 +875,7 @@ export function sanitizeInternProgramConfig(
         periodeLabel: isLegacyFixedPeriod ? '' : rawPeriodeLabel,
         pembagianTim: div?.pembagianTim ? String(div.pembagianTim).trim().slice(0, 400) : '',
         catatanSop: div?.catatanSop ? String(div.catatanSop).trim().slice(0, 500) : '',
+        ...(targetGroups.length > 0 ? { targetGroups } : {}),
         subbabs,
         jadwalMateri,
         targetHasil,
@@ -745,12 +884,78 @@ export function sanitizeInternProgramConfig(
     .filter((div) => div.nama.length > 0);
 
   const finalDivisions =
-    divisions.length > 0 ? divisions : cloneInternProgramConfig(fallback).divisions;
+    divisions.length > 0
+      ? divisions
+      : (fallback.divisions || DEFAULT_INTERN_PROGRAM_CONFIG.divisions).map((d) => ({
+          ...d,
+          subbabs: (d.subbabs || []).map((sb) => ({ ...sb })),
+          jadwalMateri: (d.jadwalMateri || []).map((jm) => ({ ...jm })),
+          targetHasil: [...(d.targetHasil || [])],
+        }));
   const validDivIds = new Set(finalDivisions.map((d) => d.id));
 
+  const groupConfigs: Record<string, InternGroupConfig> = {};
+  const rawGroupConfigs =
+    raw?.groupConfigs && typeof raw.groupConfigs === 'object' && !Array.isArray(raw.groupConfigs)
+      ? raw.groupConfigs
+      : fallback.groupConfigs && typeof fallback.groupConfigs === 'object'
+        ? fallback.groupConfigs
+        : {};
+  for (const [key, val] of Object.entries(rawGroupConfigs)) {
+    if (!val || typeof val !== 'object') continue;
+    const groupName = normalizeInternGroupKey(val.groupName || key).slice(0, 60);
+    if (!groupName) continue;
+    const divisionIds = Array.isArray(val.divisionIds)
+      ? Array.from(
+          new Set(
+            val.divisionIds
+              .map((id) => String(id || '').trim())
+              .filter((id) => validDivIds.has(id))
+          )
+        )
+      : [];
+    const defaultTeamName = val.defaultTeamName
+      ? String(val.defaultTeamName).trim().slice(0, 80)
+      : '';
+    const defaultPembimbing = val.defaultPembimbing
+      ? String(val.defaultPembimbing).trim().slice(0, 120)
+      : '';
+    const defaultTarget = val.defaultTarget
+      ? String(val.defaultTarget).trim().slice(0, 400)
+      : '';
+    const defaultScheduleLabel = val.defaultScheduleLabel
+      ? String(val.defaultScheduleLabel).trim().slice(0, 120)
+      : '';
+    if (
+      divisionIds.length > 0 ||
+      defaultTeamName ||
+      defaultPembimbing ||
+      defaultTarget ||
+      defaultScheduleLabel
+    ) {
+      groupConfigs[groupName] = {
+        groupName,
+        divisionIds,
+        ...(defaultTeamName ? { defaultTeamName } : {}),
+        ...(defaultPembimbing ? { defaultPembimbing } : {}),
+        ...(defaultTarget ? { defaultTarget } : {}),
+        ...(defaultScheduleLabel ? { defaultScheduleLabel } : {}),
+        ...(val.updatedAt ? { updatedAt: String(val.updatedAt) } : {}),
+      };
+    }
+  }
+
   const studentPlacements: Record<string, InternStudentPlacement> = {};
-  if (raw?.studentPlacements && typeof raw.studentPlacements === 'object') {
-    for (const [key, entry] of Object.entries(raw.studentPlacements)) {
+  const rawPlacements =
+    raw?.studentPlacements &&
+    typeof raw.studentPlacements === 'object' &&
+    !Array.isArray(raw.studentPlacements)
+      ? raw.studentPlacements
+      : !raw?.studentPlacements && fallback.studentPlacements
+        ? fallback.studentPlacements
+        : {};
+  if (rawPlacements && typeof rawPlacements === 'object') {
+    for (const [key, entry] of Object.entries(rawPlacements)) {
       if (!entry || typeof entry !== 'object') continue;
       const sid = String(entry.studentId || key).trim().slice(0, 80);
       if (!sid) continue;
@@ -828,27 +1033,26 @@ export function sanitizeInternProgramConfig(
   }
 
   return {
-    dailySchedule:
-      dailySchedule.length > 0 ? dailySchedule : cloneInternProgramConfig(fallback).dailySchedule,
+    dailySchedule: safeDailySchedule,
     divisions: finalDivisions,
-    ...(Object.keys(studentPlacements).length > 0 ? { studentPlacements } : {}),
+    groupConfigs,
+    studentPlacements,
   };
+}
+
+export function sanitizeInternProgramConfig(
+  raw?: Partial<InternProgramConfig> | null
+): InternProgramConfig {
+  return normalizeInternProgram(raw, DEFAULT_INTERN_PROGRAM_CONFIG);
 }
 
 export function resolveInternProgramConfig(
   templateConfig?: BrandingTemplateConfig | null
 ): InternProgramConfig {
-  const cfg = templateConfig?.internProgramConfig;
-  if (
-    cfg &&
-    typeof cfg === 'object' &&
-    Array.isArray(cfg.dailySchedule) &&
-    Array.isArray(cfg.divisions) &&
-    (cfg.dailySchedule.length > 0 || cfg.divisions.length > 0)
-  ) {
-    return sanitizeInternProgramConfig(cfg);
-  }
-  return cloneInternProgramConfig(DEFAULT_INTERN_PROGRAM_CONFIG);
+  return normalizeInternProgram(
+    templateConfig?.internProgramConfig,
+    DEFAULT_INTERN_PROGRAM_CONFIG
+  );
 }
 
 export function getInternTargetKey(divisionId: string, targetIndex: number): string {
@@ -856,11 +1060,11 @@ export function getInternTargetKey(divisionId: string, targetIndex: number): str
 }
 
 export function getStudentPlacement(
-  program: InternProgramConfig,
+  program: InternProgramConfig | null | undefined,
   studentId?: string
 ): InternStudentPlacement {
-  if (!studentId) {
-    return { studentId: '', divisionIds: [] };
+  if (!studentId || !program) {
+    return { studentId: studentId || '', divisionIds: [] };
   }
   const existing = program.studentPlacements?.[studentId];
   if (!existing) {
@@ -880,32 +1084,109 @@ export function getStudentPlacement(
   };
 }
 
+export function resolveStudentGroupConfig(
+  program: InternProgramConfig | null | undefined,
+  studentClass?: string | null
+): InternGroupConfig | null {
+  if (!program || !studentClass) return null;
+  const key = normalizeInternGroupKey(studentClass);
+  if (!key) return null;
+  const map = program.groupConfigs || {};
+  if (map[key]) return map[key];
+  for (const [k, val] of Object.entries(map)) {
+    if (normalizeInternGroupKey(val?.groupName || k) === key) {
+      return val;
+    }
+  }
+  return null;
+}
+
+export function resolveStudentDailySchedule(
+  program: InternProgramConfig | null | undefined,
+  studentClass?: string | null
+): InternDailyScheduleSlot[] {
+  const safe = normalizeInternProgram(program);
+  if (!studentClass) return safe.dailySchedule;
+  const filtered = safe.dailySchedule.filter((slot) =>
+    matchesInternGroup(slot.targetGroups, studentClass)
+  );
+  return filtered.length > 0 ? filtered : safe.dailySchedule;
+}
+
 export function resolveStudentRelevantDivisions(
-  program: InternProgramConfig,
+  programInput: InternProgramConfig | null | undefined,
   studentId: string | undefined,
   logs: InternDailyLog[],
-  profile?: Pick<InternProfile, 'mulaiTanggal' | 'selesaiTanggal'> | null
+  profile?: Pick<InternProfile, 'mulaiTanggal' | 'selesaiTanggal'> | null,
+  studentClass?: string | null
 ): {
   divisions: InternDivision[];
   placedDivisions: InternDivision[];
   isExplicitlyPlaced: boolean;
+  placementSource: 'individual' | 'group' | 'division_group' | 'logged' | 'all';
+  groupConfig: InternGroupConfig | null;
+  effectiveTeamName: string;
+  effectiveCustomTarget: string;
+  effectivePembimbing: string;
+  effectiveScheduleLabel: string;
   targetDaysTotal: number;
 } {
+  const program = normalizeInternProgram(programInput);
   const placement = getStudentPlacement(program, studentId);
-  const placedSet = new Set(placement.divisionIds);
-  const placedDivisions = program.divisions.filter((d) => placedSet.has(d.id));
+  const groupConfig = resolveStudentGroupConfig(program, studentClass);
+
+  const individualSet = new Set(placement.divisionIds);
+  const individualDivisions = program.divisions.filter((d) => individualSet.has(d.id));
+
+  const groupSet = new Set(groupConfig?.divisionIds || []);
+  const groupDivisions = program.divisions.filter((d) => groupSet.has(d.id));
+
+  const scopedGroupDivisions = studentClass
+    ? program.divisions.filter(
+        (d) =>
+          Array.isArray(d.targetGroups) &&
+          d.targetGroups.length > 0 &&
+          matchesInternGroup(d.targetGroups, studentClass)
+      )
+    : [];
+
+  const placedDivisions =
+    individualDivisions.length > 0
+      ? individualDivisions
+      : groupDivisions.length > 0
+        ? groupDivisions
+        : scopedGroupDivisions;
+
+  const placedSet = new Set(placedDivisions.map((d) => d.id));
   const loggedDivSet = new Set(logs.map((l) => l.divisionId).filter(Boolean) as string[]);
 
   let divisions: InternDivision[];
-  if (placedDivisions.length > 0) {
+  let placementSource: 'individual' | 'group' | 'division_group' | 'logged' | 'all';
+
+  if (individualDivisions.length > 0) {
     const extraLogged = program.divisions.filter(
       (d) => !placedSet.has(d.id) && loggedDivSet.has(d.id)
     );
-    divisions = [...placedDivisions, ...extraLogged];
+    divisions = [...individualDivisions, ...extraLogged];
+    placementSource = 'individual';
+  } else if (groupDivisions.length > 0) {
+    const extraLogged = program.divisions.filter(
+      (d) => !placedSet.has(d.id) && loggedDivSet.has(d.id)
+    );
+    divisions = [...groupDivisions, ...extraLogged];
+    placementSource = 'group';
+  } else if (scopedGroupDivisions.length > 0) {
+    const extraLogged = program.divisions.filter(
+      (d) => !placedSet.has(d.id) && loggedDivSet.has(d.id)
+    );
+    divisions = [...scopedGroupDivisions, ...extraLogged];
+    placementSource = 'division_group';
   } else if (loggedDivSet.size > 0) {
     divisions = program.divisions.filter((d) => loggedDivSet.has(d.id));
+    placementSource = 'logged';
   } else {
     divisions = [...program.divisions];
+    placementSource = 'all';
   }
 
   const profilePeriodDays = countInclusiveDays(profile?.mulaiTanggal, profile?.selesaiTanggal);
@@ -919,8 +1200,196 @@ export function resolveStudentRelevantDivisions(
     divisions,
     placedDivisions,
     isExplicitlyPlaced: placedDivisions.length > 0,
+    placementSource,
+    groupConfig,
+    effectiveTeamName: placement.teamName || groupConfig?.defaultTeamName || '',
+    effectiveCustomTarget: placement.customTarget || groupConfig?.defaultTarget || '',
+    effectivePembimbing: groupConfig?.defaultPembimbing || '',
+    effectiveScheduleLabel: groupConfig?.defaultScheduleLabel || '',
     targetDaysTotal,
   };
+}
+
+const SHEET_CELL_SLICE_CHARS = 44000;
+
+export function encodeConfigCarrierProfile(
+  carrierId: string,
+  marker: string,
+  payload: unknown
+): InternProfile {
+  const json = JSON.stringify(payload);
+  return {
+    id: carrierId,
+    studentId: carrierId,
+    tempatMagang: marker,
+    waktuMagang: 'v1',
+    mulaiTanggal: '',
+    selesaiTanggal: '',
+    jamKerjaHarian: '',
+    kompetensiMagang: json.slice(0, SHEET_CELL_SLICE_CHARS),
+    incomeMagangRp: 0,
+    pembimbingNama:
+      json.length > SHEET_CELL_SLICE_CHARS
+        ? json.slice(SHEET_CELL_SLICE_CHARS, SHEET_CELL_SLICE_CHARS * 2)
+        : '',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function decodeConfigCarrierProfile(profile?: Partial<InternProfile> | null): any | null {
+  if (!profile) return null;
+  const raw = `${profile.kompetensiMagang || ''}${profile.pembimbingNama || ''}`.trim();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function buildInternProgramCarrierProfile(
+  programConfig?: InternProgramConfig | null
+): InternProfile {
+  const safeProgram = normalizeInternProgram(programConfig, DEFAULT_INTERN_PROGRAM_CONFIG);
+  return encodeConfigCarrierProfile(
+    INTERN_PROGRAM_CONFIG_CARRIER_ID,
+    'MDA_INTERN_PROGRAM_CONFIG_V1',
+    safeProgram
+  );
+}
+
+export function buildGradeWeightsCarrierProfile(
+  gradeWeights?: GradeWeights,
+  subjectGradeWeights?: Record<string, GradeWeights>
+): InternProfile {
+  return encodeConfigCarrierProfile(
+    GRADE_WEIGHTS_CONFIG_CARRIER_ID,
+    'MDA_GRADE_WEIGHTS_CONFIG_V1',
+    {
+      gradeWeights: gradeWeights || { sk: 25, tg: 25, ul: 25, uas: 25 },
+      subjectGradeWeights: subjectGradeWeights || {},
+    }
+  );
+}
+
+export function buildTrackerItemsCarrierProfile(
+  internTrackerItems?: InternTrackerItem[],
+  internHalamanPerJuz?: number
+): InternProfile {
+  return encodeConfigCarrierProfile(
+    TRACKER_ITEMS_CONFIG_CARRIER_ID,
+    'MDA_TRACKER_ITEMS_CONFIG_V1',
+    {
+      internTrackerItems: Array.isArray(internTrackerItems)
+        ? internTrackerItems
+        : DEFAULT_INTERN_TRACKER_ITEMS,
+      internHalamanPerJuz:
+        Number.isFinite(Number(internHalamanPerJuz)) && Number(internHalamanPerJuz) >= 1
+          ? Math.round(Number(internHalamanPerJuz))
+          : 20,
+    }
+  );
+}
+
+export function extractConfigCarriersFromProfiles(
+  rawProfiles: InternProfile[] | undefined,
+  baseTemplate: BrandingTemplateConfig
+): {
+  cleanProfiles: InternProfile[];
+  templateConfig: BrandingTemplateConfig;
+} {
+  const list = Array.isArray(rawProfiles) ? rawProfiles : [];
+  const cleanProfiles: InternProfile[] = [];
+  let nextTpl: BrandingTemplateConfig = {
+    ...baseTemplate,
+    internProgramConfig: normalizeInternProgram(
+      baseTemplate.internProgramConfig,
+      DEFAULT_INTERN_PROGRAM_CONFIG
+    ),
+  };
+
+  for (const p of list) {
+    if (!p || typeof p !== 'object') continue;
+    if (!isSystemConfigCarrierProfile(p)) {
+      cleanProfiles.push(p);
+      continue;
+    }
+    const cid = String(p.studentId || p.id || '').trim();
+    const decoded = decodeConfigCarrierProfile(p);
+    if (!decoded || typeof decoded !== 'object') continue;
+
+    if (cid === INTERN_PROGRAM_CONFIG_CARRIER_ID) {
+      nextTpl = {
+        ...nextTpl,
+        internProgramConfig: normalizeInternProgram(decoded, nextTpl.internProgramConfig),
+      };
+    } else if (cid === GRADE_WEIGHTS_CONFIG_CARRIER_ID) {
+      if (decoded.gradeWeights && typeof decoded.gradeWeights === 'object') {
+        nextTpl = {
+          ...nextTpl,
+          gradeWeights: decoded.gradeWeights as GradeWeights,
+        };
+      }
+      if (
+        decoded.subjectGradeWeights &&
+        typeof decoded.subjectGradeWeights === 'object' &&
+        !Array.isArray(decoded.subjectGradeWeights)
+      ) {
+        nextTpl = {
+          ...nextTpl,
+          subjectGradeWeights: decoded.subjectGradeWeights as Record<string, GradeWeights>,
+        };
+      }
+    } else if (cid === TRACKER_ITEMS_CONFIG_CARRIER_ID) {
+      if (Array.isArray(decoded.internTrackerItems)) {
+        nextTpl = {
+          ...nextTpl,
+          internTrackerItems: decoded.internTrackerItems as InternTrackerItem[],
+        };
+      }
+      const h = Number(decoded.internHalamanPerJuz);
+      if (Number.isFinite(h) && h >= 1 && h <= 200) {
+        nextTpl = {
+          ...nextTpl,
+          internHalamanPerJuz: Math.round(h),
+        };
+      }
+    }
+  }
+
+  return {
+    cleanProfiles,
+    templateConfig: nextTpl,
+  };
+}
+
+export function embedConfigCarriersInProfiles(
+  profiles: InternProfile[] | undefined,
+  templateConfig?: BrandingTemplateConfig | null
+): InternProfile[] {
+  const cleanProfiles = (Array.isArray(profiles) ? profiles : []).filter(
+    (p) => !isSystemConfigCarrierProfile(p)
+  );
+  const carriers: InternProfile[] = [
+    buildInternProgramCarrierProfile(templateConfig?.internProgramConfig),
+  ];
+  if (templateConfig?.gradeWeights || templateConfig?.subjectGradeWeights) {
+    carriers.push(
+      buildGradeWeightsCarrierProfile(
+        templateConfig.gradeWeights,
+        templateConfig.subjectGradeWeights
+      )
+    );
+  }
+  if (Array.isArray(templateConfig?.internTrackerItems)) {
+    carriers.push(
+      buildTrackerItemsCarrierProfile(
+        templateConfig.internTrackerItems,
+        templateConfig.internHalamanPerJuz
+      )
+    );
+  }
+  return [...cleanProfiles, ...carriers];
 }
 
 export interface StudentDivisionProgressItem {

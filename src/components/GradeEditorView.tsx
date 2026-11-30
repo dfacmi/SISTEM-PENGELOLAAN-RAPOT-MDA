@@ -61,7 +61,7 @@ interface GradeEditorViewProps {
     reports: SemesterReport[],
     summaryLabel?: string,
     gradeWeightsUpdate?: { subjectKey?: string; weights: GradeWeights }
-  ) => void;
+  ) => Promise<boolean> | boolean | void;
   onRefreshLive?: () => void;
   onOpenPrint: (studentId: string) => void;
 }
@@ -489,7 +489,7 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
   const canSaveBulk =
     (dirtyStudentCount > 0 || weightsDirty) && totalWeightPct > 0 && !isBusy;
 
-  const handleSaveBulkMapel = () => {
+  const handleSaveBulkMapel = async () => {
     if (!selectedSubject || totalWeightPct <= 0) return;
     if (dirtyStudentCount === 0 && !weightsDirty) return;
 
@@ -615,12 +615,14 @@ export const GradeEditorView: React.FC<GradeEditorViewProps> = ({
     }
 
     if (reportsToSave.length > 0 || weightsDirty) {
-      onSaveBatchReports(
+      const saved = await onSaveBatchReports(
         reportsToSave,
         `${selectedSubject.name} (${bulkClassFilter === 'ALL' ? 'Semua Kelas' : bulkClassFilter} · ${bulkSemester} ${bulkYear})`,
         weightsDirty ? { subjectKey: selectedSubject.key, weights } : undefined
       );
-      setBulkEdits({});
+      if (saved !== false) {
+        setBulkEdits({});
+      }
     }
   };
 

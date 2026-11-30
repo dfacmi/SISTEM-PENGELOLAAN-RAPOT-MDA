@@ -103,6 +103,7 @@ import {
   ConfirmDialogState,
   GradeWeights,
   InternDailyLog,
+  InternGroupConfig,
   InternProfile,
   InternProgramConfig,
   InternStudentPlacement,
@@ -115,6 +116,7 @@ import {
   UserAccess,
   UserRole,
 } from './types/mda';
+import { normalizeInternProgram } from './utils/internship';
 import { safeLocalStorage, safeSessionStorage } from './utils/safeStorage';
 import { getThemeStyles, mergeTemplateConfig } from './utils/theme';
 import { usePwaInstall } from './utils/usePwaInstall';
@@ -321,7 +323,14 @@ export default function App() {
 
   const applyServerDatabase = useCallback(
     (incomingDb: MdaDatabase) => {
-      setDb(incomingDb);
+      const normalizedTemplate = mergeTemplateConfig(
+        incomingDb.templateConfig,
+        DEFAULT_TEMPLATE_CONFIG
+      );
+      setDb({
+        ...incomingDb,
+        templateConfig: normalizedTemplate,
+      });
       setDbLoadError(null);
       if (incomingDb.spreadsheetId) {
         setPreferredSheetId(incomingDb.spreadsheetId);
@@ -862,7 +871,10 @@ export default function App() {
       setDb((prev) => {
         const nextMap = new Map(prev.reports.map((r) => [r.id, r]));
         reports.forEach((r) => nextMap.set(r.id, r));
-        let nextTemplate: BrandingTemplateConfig = mergeTemplateConfig(prev.templateConfig);
+        let nextTemplate: BrandingTemplateConfig = mergeTemplateConfig(
+          prev.templateConfig,
+          DEFAULT_TEMPLATE_CONFIG
+        );
         if (gradeWeightsUpdate?.weights) {
           if (gradeWeightsUpdate.subjectKey) {
             nextTemplate = {
@@ -1608,23 +1620,31 @@ export default function App() {
   };
 
   const handleSaveInternPlacements = async (
-    studentPlacements: Record<string, InternStudentPlacement>
+    studentPlacements: Record<string, InternStudentPlacement>,
+    groupConfigs?: Record<string, InternGroupConfig>
   ): Promise<boolean> => {
-    const baseProgram =
-      tpl.internProgramConfig || DEFAULT_TEMPLATE_CONFIG.internProgramConfig!;
+    const baseProgram = normalizeInternProgram(
+      tpl.internProgramConfig,
+      DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+    );
 
     if (previewSampleMode) {
+      const mergedProgram = normalizeInternProgram(
+        {
+          ...baseProgram,
+          studentPlacements,
+          ...(groupConfigs ? { groupConfigs } : {}),
+        },
+        baseProgram
+      );
       setDb((prev) => ({
         ...prev,
         templateConfig: {
           ...tpl,
-          internProgramConfig: {
-            ...baseProgram,
-            studentPlacements,
-          },
+          internProgramConfig: mergedProgram,
         },
       }));
-      showToast('ok', 'Penempatan divisi & target PKL santri diperbarui di mode pratinjau.');
+      showToast('ok', 'Penempatan divisi, kelompok & target PKL santri diperbarui di mode pratinjau.');
       return true;
     }
 
@@ -1632,13 +1652,15 @@ export default function App() {
     setIsSyncing(true);
     setSyncState('saving');
     try {
-      const res = await saveInternPlacementsOnServer(studentPlacements);
+      const res = await saveInternPlacementsOnServer(studentPlacements, groupConfigs);
       applyServerDatabase(res.data);
       if (res.data.templateConfig) {
-        setPublicTemplateConfig(res.data.templateConfig);
+        setPublicTemplateConfig(
+          mergeTemplateConfig(res.data.templateConfig, DEFAULT_TEMPLATE_CONFIG)
+        );
       }
       setSyncState('saved');
-      showToast('ok', 'Penempatan divisi & target santri tersimpan ke Google Sheets.');
+      showToast('ok', 'Penempatan divisi, kelompok & target santri tersimpan ke Google Sheets.');
       return true;
     } catch (err: any) {
       setSyncState('error');

@@ -1,4 +1,5 @@
 import { BrandingTemplateConfig, MdaAccentTheme } from '../types/mda';
+import { normalizeInternProgram } from './internship';
 
 export function getThemeStyles(theme: MdaAccentTheme = 'mda-emerald') {
   switch (theme) {
@@ -97,13 +98,10 @@ export function mergeTemplateConfig(
       : Number.isFinite(rawLegacyLembar) && rawLegacyLembar >= 1 && rawLegacyLembar <= 100 && rawLegacyLembar !== 10
         ? Math.min(200, Math.round(rawLegacyLembar * 2))
         : fallback.internHalamanPerJuz || 20;
-  merged.internProgramConfig =
-    cfg?.internProgramConfig &&
-    typeof cfg.internProgramConfig === 'object' &&
-    Array.isArray(cfg.internProgramConfig.divisions) &&
-    Array.isArray(cfg.internProgramConfig.dailySchedule)
-      ? cfg.internProgramConfig
-      : fallback.internProgramConfig;
+  merged.internProgramConfig = normalizeInternProgram(
+    cfg?.internProgramConfig,
+    fallback.internProgramConfig
+  );
   merged.gradeWeights =
     cfg?.gradeWeights && typeof cfg.gradeWeights === 'object'
       ? cfg.gradeWeights

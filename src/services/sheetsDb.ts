@@ -13,6 +13,7 @@ import {
 } from '../types/mda';
 import { generateSmartAccessPin } from '../utils/grading';
 import { shrinkDataUrlForSheet } from '../utils/imageHelper';
+import { normalizeInternProgram } from '../utils/internship';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
@@ -966,9 +967,10 @@ export async function loadDatabaseFromSheet(
       } else if (key === 'internProgramConfig') {
         try {
           const parsed = JSON.parse(String(r[1]));
-          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.divisions)) {
-            templateConfig.internProgramConfig = parsed as InternProgramConfig;
-          }
+          templateConfig.internProgramConfig = normalizeInternProgram(
+            parsed,
+            DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+          );
         } catch {
           // keep default
         }

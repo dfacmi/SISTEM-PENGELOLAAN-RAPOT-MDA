@@ -133,6 +133,8 @@ export const DEFAULT_INTERN_DIVISIONS: InternDivision[] = [
 export const DEFAULT_INTERN_PROGRAM_CONFIG: InternProgramConfig = {
   dailySchedule: DEFAULT_INTERN_DAILY_SCHEDULE,
   divisions: DEFAULT_INTERN_DIVISIONS,
+  groupConfigs: {},
+  studentPlacements: {},
 };
 
 export const DEFAULT_INTERN_TRACKER_ITEMS: InternTrackerItem[] = [

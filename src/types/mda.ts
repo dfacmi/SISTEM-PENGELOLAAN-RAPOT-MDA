@@ -114,6 +114,7 @@ export interface InternDailyScheduleSlot {
   waktu: string;
   kegiatan: string;
   checkable?: boolean;
+  targetGroups?: string[];
 }
 
 export interface InternDivisionSubbab {
@@ -135,6 +136,7 @@ export interface InternDivision {
   periodeLabel: string;
   pembagianTim?: string;
   catatanSop?: string;
+  targetGroups?: string[];
   subbabs: InternDivisionSubbab[];
   jadwalMateri: InternDivisionScheduleItem[];
   targetHasil: string[];
@@ -159,9 +161,20 @@ export interface InternStudentPlacement {
   updatedAt?: string;
 }
 
+export interface InternGroupConfig {
+  groupName: string;
+  divisionIds: string[];
+  defaultTeamName?: string;
+  defaultPembimbing?: string;
+  defaultTarget?: string;
+  defaultScheduleLabel?: string;
+  updatedAt?: string;
+}
+
 export interface InternProgramConfig {
   dailySchedule: InternDailyScheduleSlot[];
   divisions: InternDivision[];
+  groupConfigs?: Record<string, InternGroupConfig>;
   studentPlacements?: Record<string, InternStudentPlacement>;
 }
 

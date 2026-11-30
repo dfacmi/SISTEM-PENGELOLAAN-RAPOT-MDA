@@ -7,6 +7,7 @@ import type {
   CbtQuestion,
   CbtViolationLog,
   InternDailyLog,
+  InternGroupConfig,
   InternProfile,
   InternProgramConfig,
   InternStudentPlacement,
@@ -702,10 +703,14 @@ export async function saveInternTrackerConfigOnServer(
 }
 
 export async function saveInternPlacementsOnServer(
-  studentPlacements: Record<string, InternStudentPlacement>
+  studentPlacements: Record<string, InternStudentPlacement>,
+  groupConfigs?: Record<string, InternGroupConfig>
 ): Promise<{ data: MdaDatabase }> {
   return apiFetch('/api/internship/placements/save', {
     method: 'POST',
-    body: { studentPlacements },
+    body: {
+      studentPlacements,
+      ...(groupConfigs ? { groupConfigs } : {}),
+    },
   });
 }

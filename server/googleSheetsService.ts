@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
-import { DEFAULT_INTERN_TRACKER_ITEMS } from '../src/data/seedData.ts';
+import {
+  DEFAULT_INTERN_PROGRAM_CONFIG,
+  DEFAULT_INTERN_TRACKER_ITEMS,
+} from '../src/data/seedData.ts';
+import { normalizeInternProgram } from '../src/utils/internship.ts';
 import type {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -64,6 +68,9 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
     'Rapor Akademik & Portofolio sedang dikunci sementara selama Pekan Ujian berlangsung hingga pengumuman nilai selesai. Tab Magang & Tracker Ibadah tetap dapat diisi setiap hari.',
   internTrackerItems: DEFAULT_INTERN_TRACKER_ITEMS,
   internHalamanPerJuz: 20,
+  internProgramConfig: DEFAULT_INTERN_PROGRAM_CONFIG,
+  gradeWeights: { sk: 25, tg: 25, ul: 25, uas: 25 },
+  subjectGradeWeights: {},
 };
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -1087,9 +1094,10 @@ export async function readDatabaseFromSheet(
       } else if (key === 'internProgramConfig') {
         try {
           const parsed = JSON.parse(String(r[1]));
-          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.divisions)) {
-            templateConfig.internProgramConfig = parsed;
-          }
+          templateConfig.internProgramConfig = normalizeInternProgram(
+            parsed,
+            DEFAULT_INTERN_PROGRAM_CONFIG
+          );
         } catch {
           // keep default
         }

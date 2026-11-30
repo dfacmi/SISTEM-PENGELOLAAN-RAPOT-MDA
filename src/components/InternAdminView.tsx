@@ -29,6 +29,7 @@ import { DEFAULT_INTERN_TRACKER_ITEMS, DEFAULT_TEMPLATE_CONFIG } from '../data/s
 import {
   BrandingTemplateConfig,
   InternDailyLog,
+  InternGroupConfig,
   InternHourlyBlocks,
   InternProfile,
   InternProgramConfig,
@@ -62,6 +63,7 @@ import {
   resolveInternProgramConfig,
   resolveInternTrackerItems,
   resolveLogTilawahHalaman,
+  resolveStudentDailySchedule,
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { mergeTemplateConfig } from '../utils/theme';
@@ -84,7 +86,8 @@ interface InternAdminViewProps {
   ) => Promise<boolean> | boolean;
   onSaveProgramConfig?: (programConfig: InternProgramConfig) => Promise<boolean> | boolean;
   onSaveStudentPlacements?: (
-    studentPlacements: Record<string, InternStudentPlacement>
+    studentPlacements: Record<string, InternStudentPlacement>,
+    groupConfigs?: Record<string, InternGroupConfig>
   ) => Promise<boolean> | boolean;
   onOpenPrintInternReport: (studentId: string) => void;
 }
@@ -233,7 +236,8 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         programConfig,
         activeMatrixStudent?.id,
         activeMatrixLogs,
-        activeMatrixStudent ? profileMap.get(activeMatrixStudent.id) : undefined
+        activeMatrixStudent ? profileMap.get(activeMatrixStudent.id) : undefined,
+        activeMatrixStudent?.kelas
       ),
     [programConfig, activeMatrixStudent, activeMatrixLogs, profileMap]
   );
@@ -360,9 +364,16 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         : []
     );
     setModalVideoUrl(activeModalLog?.videoUrl || '');
+    const inspectedRelevant = resolveStudentRelevantDivisions(
+      programConfig,
+      inspectedStudent?.id,
+      inspectedStudentLogs,
+      inspectedProfile,
+      inspectedStudent?.kelas
+    );
     const defaultModalDivId =
       activeModalLog?.divisionId ||
-      getStudentPlacement(programConfig, inspectedStudent?.id).divisionIds[0] ||
+      inspectedRelevant.placedDivisions[0]?.id ||
       '';
     setModalDivisionId(defaultModalDivId);
     setModalCompletedSubbabIds(
@@ -376,7 +387,15 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         : []
     );
     setNoteDraft(activeModalLog?.catatanPembimbing || '');
-  }, [activeModalLog, modalDate, inspectedStudent?.id, programConfig]);
+  }, [
+    activeModalLog,
+    modalDate,
+    inspectedStudent?.id,
+    inspectedStudent?.kelas,
+    inspectedStudentLogs,
+    inspectedProfile,
+    programConfig,
+  ]);
 
   const openStudentDetail = (studentId: string) => {
     setInspectedStudentId(studentId);
@@ -847,11 +866,17 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                                 Income: {formatRupiah(prof?.incomeMagangRp || 0)}
                               </div>
                               {(() => {
-                                const pl = getStudentPlacement(programConfig, st.id);
-                                if (pl.divisionIds.length === 0 && !pl.teamName) return null;
-                                const divNames = programConfig.divisions
-                                  .filter((d) => pl.divisionIds.includes(d.id))
-                                  .map((d) => d.nama);
+                                const rel = resolveStudentRelevantDivisions(
+                                  programConfig,
+                                  st.id,
+                                  [],
+                                  prof,
+                                  st.kelas
+                                );
+                                if (rel.placedDivisions.length === 0 && !rel.effectiveTeamName) {
+                                  return null;
+                                }
+                                const divNames = rel.placedDivisions.map((d) => d.nama);
                                 return (
                                   <div className="text-[11px] font-semibold text-slate-600 mt-1 flex flex-wrap items-center gap-1">
                                     {divNames.length > 0 && (
@@ -859,9 +884,9 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                                         {divNames.join(', ')}
                                       </span>
                                     )}
-                                    {pl.teamName && (
+                                    {rel.effectiveTeamName && (
                                       <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
-                                        {pl.teamName}
+                                        {rel.effectiveTeamName}
                                       </span>
                                     )}
                                   </div>
@@ -1797,15 +1822,21 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                     >
                       <option value="">-- Tidak dipilih / Umum --</option>
                       {(() => {
-                        const placedSet = new Set(
-                          getStudentPlacement(programConfig, inspectedStudent?.id).divisionIds
+                        const rel = resolveStudentRelevantDivisions(
+                          programConfig,
+                          inspectedStudent?.id,
+                          inspectedStudentLogs,
+                          inspectedProfile,
+                          inspectedStudent?.kelas
                         );
+                        const placedSet = new Set(rel.placedDivisions.map((d) => d.id));
+                        const allDivs = programConfig.divisions || [];
                         const filtered =
                           placedSet.size > 0
-                            ? programConfig.divisions.filter(
+                            ? allDivs.filter(
                                 (d) => placedSet.has(d.id) || d.id === modalDivisionId
                               )
-                            : programConfig.divisions;
+                            : allDivs;
                         return filtered.map((div) => (
                           <option key={div.id} value={div.id}>
                             {div.nama}
@@ -1822,7 +1853,9 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                   </div>
 
                   {(() => {
-                    const selectedDiv = programConfig.divisions.find((d) => d.id === modalDivisionId);
+                    const selectedDiv = (programConfig.divisions || []).find(
+                      (d) => d.id === modalDivisionId
+                    );
                     if (!selectedDiv) return null;
                     return (
                       <div className="space-y-1.5">
@@ -1865,7 +1898,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                       Kepatuhan Jadwal Kerja Harian ({modalCompletedScheduleIds.length} sesi):
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {programConfig.dailySchedule
+                      {resolveStudentDailySchedule(programConfig, inspectedStudent?.kelas)
                         .filter((slot) => slot.checkable !== false)
                         .map((slot) => {
                           const active = modalCompletedScheduleIds.includes(slot.id);

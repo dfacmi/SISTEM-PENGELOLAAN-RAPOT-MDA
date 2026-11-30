@@ -11,6 +11,14 @@ import {
   DEFAULT_SIKAP_ASPEK,
 } from '../src/data/seedData.ts';
 import { recalculateReport } from '../src/utils/grading.ts';
+import {
+  buildInternProgramCarrierProfile,
+  buildTrackerItemsCarrierProfile,
+  embedConfigCarriersInProfiles,
+  extractConfigCarriersFromProfiles,
+  isSystemConfigCarrierProfile,
+  normalizeInternProgram,
+} from '../src/utils/internship.ts';
 import type {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -90,43 +98,42 @@ function normalizeDatabasePayload(
   updatedAt?: string
 ): MdaDatabase {
   const d = rawData && typeof rawData === 'object' ? rawData : {};
-  const tpl: BrandingTemplateConfig =
-    d.templateConfig && typeof d.templateConfig === 'object'
-      ? {
-          ...DEFAULT_TEMPLATE_CONFIG,
-          ...d.templateConfig,
-          internTrackerItems: Array.isArray(d.templateConfig.internTrackerItems)
-            ? d.templateConfig.internTrackerItems
-            : DEFAULT_TEMPLATE_CONFIG.internTrackerItems,
-          internHalamanPerJuz:
-            Number.isFinite(Number(d.templateConfig.internHalamanPerJuz)) &&
-            Number(d.templateConfig.internHalamanPerJuz) >= 1 &&
-            Number(d.templateConfig.internHalamanPerJuz) <= 200
-              ? Math.round(Number(d.templateConfig.internHalamanPerJuz))
-              : Number.isFinite(Number(d.templateConfig.internLembarPerJuz)) &&
-                  Number(d.templateConfig.internLembarPerJuz) >= 1 &&
-                  Number(d.templateConfig.internLembarPerJuz) <= 100 &&
-                  Number(d.templateConfig.internLembarPerJuz) !== 10
-                ? Math.min(200, Math.round(Number(d.templateConfig.internLembarPerJuz) * 2))
-                : DEFAULT_TEMPLATE_CONFIG.internHalamanPerJuz || 20,
-          internProgramConfig:
-            d.templateConfig.internProgramConfig &&
-            typeof d.templateConfig.internProgramConfig === 'object' &&
-            Array.isArray(d.templateConfig.internProgramConfig.divisions)
-              ? d.templateConfig.internProgramConfig
-              : DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
-          gradeWeights:
-            d.templateConfig.gradeWeights && typeof d.templateConfig.gradeWeights === 'object'
-              ? d.templateConfig.gradeWeights
-              : DEFAULT_TEMPLATE_CONFIG.gradeWeights,
-          subjectGradeWeights:
-            d.templateConfig.subjectGradeWeights &&
-            typeof d.templateConfig.subjectGradeWeights === 'object' &&
-            !Array.isArray(d.templateConfig.subjectGradeWeights)
-              ? d.templateConfig.subjectGradeWeights
-              : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
-        }
-      : { ...DEFAULT_TEMPLATE_CONFIG };
+  const rawTpl = d.templateConfig && typeof d.templateConfig === 'object' ? d.templateConfig : {};
+  const baseTpl: BrandingTemplateConfig = {
+    ...DEFAULT_TEMPLATE_CONFIG,
+    ...rawTpl,
+    internTrackerItems: Array.isArray(rawTpl.internTrackerItems)
+      ? rawTpl.internTrackerItems
+      : DEFAULT_TEMPLATE_CONFIG.internTrackerItems,
+    internHalamanPerJuz:
+      Number.isFinite(Number(rawTpl.internHalamanPerJuz)) &&
+      Number(rawTpl.internHalamanPerJuz) >= 1 &&
+      Number(rawTpl.internHalamanPerJuz) <= 200
+        ? Math.round(Number(rawTpl.internHalamanPerJuz))
+        : Number.isFinite(Number(rawTpl.internLembarPerJuz)) &&
+            Number(rawTpl.internLembarPerJuz) >= 1 &&
+            Number(rawTpl.internLembarPerJuz) <= 100 &&
+            Number(rawTpl.internLembarPerJuz) !== 10
+          ? Math.min(200, Math.round(Number(rawTpl.internLembarPerJuz) * 2))
+          : DEFAULT_TEMPLATE_CONFIG.internHalamanPerJuz || 20,
+    internProgramConfig: normalizeInternProgram(
+      rawTpl.internProgramConfig,
+      DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+    ),
+    gradeWeights:
+      rawTpl.gradeWeights && typeof rawTpl.gradeWeights === 'object'
+        ? rawTpl.gradeWeights
+        : DEFAULT_TEMPLATE_CONFIG.gradeWeights,
+    subjectGradeWeights:
+      rawTpl.subjectGradeWeights &&
+      typeof rawTpl.subjectGradeWeights === 'object' &&
+      !Array.isArray(rawTpl.subjectGradeWeights)
+        ? rawTpl.subjectGradeWeights
+        : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
+  };
+
+  const rawProfiles = Array.isArray(d.internProfiles) ? (d.internProfiles as InternProfile[]) : [];
+  const extracted = extractConfigCarriersFromProfiles(rawProfiles, baseTpl);
 
   return {
     periods: Array.isArray(d.periods) ? d.periods : [],
@@ -138,9 +145,9 @@ function normalizeDatabasePayload(
     cbtExams: Array.isArray(d.cbtExams) ? d.cbtExams : [],
     cbtQuestions: Array.isArray(d.cbtQuestions) ? d.cbtQuestions : [],
     cbtAttempts: Array.isArray(d.cbtAttempts) ? d.cbtAttempts : [],
-    internProfiles: Array.isArray(d.internProfiles) ? d.internProfiles : [],
+    internProfiles: extracted.cleanProfiles,
     internDailyLogs: Array.isArray(d.internDailyLogs) ? d.internDailyLogs : [],
-    templateConfig: tpl,
+    templateConfig: extracted.templateConfig,
     spreadsheetId: apiUrl,
     spreadsheetUrl: apiUrl,
     spreadsheetTitle: 'Google Sheets (Apps Script API)',
@@ -198,7 +205,7 @@ export async function saveAllToAppsScript(
       cbtExams: db.cbtExams || [],
       cbtQuestions: db.cbtQuestions || [],
       cbtAttempts: db.cbtAttempts || [],
-      internProfiles: db.internProfiles || [],
+      internProfiles: embedConfigCarriersInProfiles(db.internProfiles, db.templateConfig),
       internDailyLogs: db.internDailyLogs || [],
       templateConfig: db.templateConfig,
     },
@@ -642,13 +649,125 @@ export async function saveTemplateConfigInAppsScript(
 ): Promise<MdaDatabase> {
   return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
     const currentDb = await readDatabaseFromAppsScript(apiUrl);
+    const normalizedConfig: BrandingTemplateConfig = {
+      ...config,
+      internProgramConfig: normalizeInternProgram(
+        config.internProgramConfig,
+        currentDb.templateConfig?.internProgramConfig
+      ),
+    };
     const nextDb: MdaDatabase = {
       ...currentDb,
-      templateConfig: config,
+      templateConfig: normalizedConfig,
       lastSyncedAt: new Date().toISOString(),
     };
     const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
     nextDb.lastSyncedAt = saved.updatedAt;
+    return nextDb;
+  });
+}
+
+export async function saveInternProgramInAppsScript(
+  apiUrl: string,
+  secret: string,
+  config: BrandingTemplateConfig,
+  preloadedDb?: MdaDatabase
+): Promise<MdaDatabase> {
+  return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
+    const currentDb = preloadedDb || (await readDatabaseFromAppsScript(apiUrl));
+    const normalizedProgram = normalizeInternProgram(
+      config.internProgramConfig,
+      currentDb.templateConfig?.internProgramConfig
+    );
+    const normalizedTemplate: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
+      ...config,
+      internProgramConfig: normalizedProgram,
+    };
+    const carrier = buildInternProgramCarrierProfile(normalizedProgram);
+    const cleanProfiles = (currentDb.internProfiles || []).filter(
+      (p) => !isSystemConfigCarrierProfile(p)
+    );
+    const nextDb: MdaDatabase = {
+      ...currentDb,
+      internProfiles: cleanProfiles,
+      templateConfig: normalizedTemplate,
+      lastSyncedAt: carrier.updatedAt,
+    };
+
+    try {
+      const res = await postToAppsScript(apiUrl, secret, {
+        action: 'upsertInternProfile',
+        payload: carrier,
+        internProfile: carrier,
+      });
+      nextDb.lastSyncedAt = res.updatedAt || carrier.updatedAt;
+    } catch {
+      const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
+      nextDb.lastSyncedAt = saved.updatedAt;
+    }
+    return nextDb;
+  });
+}
+
+export async function saveTrackerConfigInAppsScript(
+  apiUrl: string,
+  secret: string,
+  config: BrandingTemplateConfig,
+  preloadedDb?: MdaDatabase
+): Promise<MdaDatabase> {
+  return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
+    const currentDb = preloadedDb || (await readDatabaseFromAppsScript(apiUrl));
+    const hasProgram = Boolean(
+      config.internProgramConfig && typeof config.internProgramConfig === 'object'
+    );
+    const normalizedProgram = normalizeInternProgram(
+      hasProgram ? config.internProgramConfig : currentDb.templateConfig?.internProgramConfig,
+      currentDb.templateConfig?.internProgramConfig
+    );
+    const normalizedTemplate: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
+      ...config,
+      internProgramConfig: normalizedProgram,
+    };
+    const cleanProfiles = (currentDb.internProfiles || []).filter(
+      (p) => !isSystemConfigCarrierProfile(p)
+    );
+    const nextDb: MdaDatabase = {
+      ...currentDb,
+      internProfiles: cleanProfiles,
+      templateConfig: normalizedTemplate,
+      lastSyncedAt: new Date().toISOString(),
+    };
+
+    try {
+      const trackerCarrier = buildTrackerItemsCarrierProfile(
+        normalizedTemplate.internTrackerItems,
+        normalizedTemplate.internHalamanPerJuz
+      );
+      await postToAppsScript(apiUrl, secret, {
+        action: 'upsertInternProfile',
+        payload: trackerCarrier,
+        internProfile: trackerCarrier,
+      });
+      if (hasProgram) {
+        const programCarrier = buildInternProgramCarrierProfile(normalizedProgram);
+        await postToAppsScript(apiUrl, secret, {
+          action: 'upsertInternProfile',
+          payload: programCarrier,
+          internProfile: programCarrier,
+        });
+      }
+      // Best effort update Template_Branding for tracker items / per-juz
+      await saveSectionInAppsScript(apiUrl, secret, 'templateConfig', normalizedTemplate).catch(
+        () => undefined
+      );
+    } catch {
+      const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
+      nextDb.lastSyncedAt = saved.updatedAt;
+    }
     return nextDb;
   });
 }
@@ -848,7 +967,9 @@ export async function upsertInternProfileInAppsScript(
       updatedAt: new Date().toISOString(),
     };
 
-    const existingList = currentDb.internProfiles || [];
+    const existingList = (currentDb.internProfiles || []).filter(
+      (p) => !isSystemConfigCarrierProfile(p)
+    );
     const exists = existingList.some(
       (p) => p.studentId === stampedProfile.studentId || p.id === stampedProfile.id
     );

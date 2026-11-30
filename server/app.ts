@@ -44,8 +44,10 @@ import {
   saveAllToAppsScript,
   saveCbtExamInAppsScript,
   saveCbtQuestionsForExamInAppsScript,
+  saveInternProgramInAppsScript,
   saveSectionInAppsScript,
   saveTemplateConfigInAppsScript,
+  saveTrackerConfigInAppsScript,
   saveUserAccessInAppsScript,
   seedDefaultCbtExamsInAppsScript,
   syncAttemptAndMaybeRaporInAppsScript,
@@ -60,6 +62,10 @@ import {
   upsertStudentInAppsScript,
   upsertTeacherInAppsScript,
 } from './appsScriptService.ts';
+import {
+  normalizeInternGroupKey,
+  normalizeInternProgram,
+} from '../src/utils/internship.ts';
 import type {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -69,6 +75,7 @@ import type {
   CbtQuestion,
   CbtViolationLog,
   InternDailyLog,
+  InternGroupConfig,
   InternProfile,
   InternProgramConfig,
   InternStudentPlacement,
@@ -1564,13 +1571,10 @@ export function createApiApp(): express.Express {
             : Number.isFinite(existingPerJuz) && existingPerJuz >= 1 && existingPerJuz <= 200
               ? Math.round(existingPerJuz)
               : DEFAULT_TEMPLATE_CONFIG.internHalamanPerJuz || 20,
-        internProgramConfig:
-          templateConfig.internProgramConfig &&
-          typeof templateConfig.internProgramConfig === 'object' &&
-          Array.isArray(templateConfig.internProgramConfig.divisions)
-            ? templateConfig.internProgramConfig
-            : currentDb.templateConfig?.internProgramConfig ||
-              DEFAULT_TEMPLATE_CONFIG.internProgramConfig,
+        internProgramConfig: normalizeInternProgram(
+          templateConfig.internProgramConfig || currentDb.templateConfig?.internProgramConfig,
+          DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+        ),
       };
       const nextDb =
         storage.mode === 'apps_script'
@@ -2594,22 +2598,28 @@ export function createApiApp(): express.Express {
             ? Math.round(existingHalamanPerJuz)
             : 20;
 
+      const currentProgram = normalizeInternProgram(currentDb.templateConfig?.internProgramConfig);
+      const nextProgram =
+        internProgramConfig && typeof internProgramConfig === 'object'
+          ? normalizeInternProgram(internProgramConfig, currentProgram)
+          : currentProgram;
+
       const nextTemplate: BrandingTemplateConfig = {
         ...DEFAULT_TEMPLATE_CONFIG,
         ...(currentDb.templateConfig || {}),
         internTrackerItems: cleanItems,
         internHalamanPerJuz: cleanHalamanPerJuz,
-        ...(internProgramConfig &&
-        typeof internProgramConfig === 'object' &&
-        Array.isArray(internProgramConfig.divisions) &&
-        Array.isArray(internProgramConfig.dailySchedule)
-          ? { internProgramConfig }
-          : {}),
+        internProgramConfig: nextProgram,
       };
 
       const nextDb =
         storage.mode === 'apps_script'
-          ? await saveTemplateConfigInAppsScript(storage.apiUrl, storage.secret, nextTemplate)
+          ? await saveTrackerConfigInAppsScript(
+              storage.apiUrl,
+              storage.secret,
+              nextTemplate,
+              currentDb
+            )
           : await saveTemplateConfigInSheet(storage.token, storage.spreadsheetId, nextTemplate);
 
       res.json({ data: scopeDatabaseForSession(nextDb, session) });
@@ -2630,105 +2640,206 @@ export function createApiApp(): express.Express {
         res.status(503).json({ error: 'Google Sheets belum terhubung.' });
         return;
       }
-      const { studentPlacements } = req.body as {
+      const { studentPlacements, groupConfigs } = req.body as {
         studentPlacements?: Record<string, InternStudentPlacement>;
+        groupConfigs?: Record<string, InternGroupConfig>;
       };
-      if (!studentPlacements || typeof studentPlacements !== 'object') {
-        res.status(400).json({ error: 'Data penempatan santri tidak valid.' });
+      if (
+        (!studentPlacements || typeof studentPlacements !== 'object') &&
+        (!groupConfigs || typeof groupConfigs !== 'object')
+      ) {
+        res.status(400).json({ error: 'Data penempatan santri atau kelompok kelas tidak valid.' });
         return;
       }
 
       const currentDb = await loadDbFromStorage(storage);
-      const currentProgram =
-        currentDb.templateConfig?.internProgramConfig &&
-        typeof currentDb.templateConfig.internProgramConfig === 'object' &&
-        Array.isArray(currentDb.templateConfig.internProgramConfig.divisions)
-          ? currentDb.templateConfig.internProgramConfig
-          : DEFAULT_TEMPLATE_CONFIG.internProgramConfig!;
-
+      const currentProgram = normalizeInternProgram(currentDb.templateConfig?.internProgramConfig);
       const validDivIds = new Set(currentProgram.divisions.map((d) => d.id));
       const teacher =
         session.role === 'guru'
           ? currentDb.teachers.find((t) => t.id === session.teacherId)
           : undefined;
+
+      const mergedGroupConfigs: Record<string, InternGroupConfig> = {
+        ...(currentProgram.groupConfigs || {}),
+      };
+      if (groupConfigs && typeof groupConfigs === 'object' && !Array.isArray(groupConfigs)) {
+        for (const [rawKey, rawVal] of Object.entries(groupConfigs)) {
+          if (!rawVal || typeof rawVal !== 'object') continue;
+          const groupName = normalizeInternGroupKey(rawVal.groupName || rawKey).slice(0, 60);
+          if (!groupName) continue;
+          if (session.role === 'guru' && teacher) {
+            const teacherClasses = String(teacher.kelasDiampu || '')
+              .toLowerCase()
+              .trim();
+            const isAll = teacherClasses.includes('semua');
+            const gLower = groupName.toLowerCase();
+            if (
+              !isAll &&
+              !teacherClasses.includes(gLower) &&
+              !currentDb.students.some(
+                (st) =>
+                  normalizeInternGroupKey(st.kelas) === groupName &&
+                  isTeacherAuthorizedForStudent(teacher, st)
+              )
+            ) {
+              continue;
+            }
+          }
+          const divisionIds = Array.isArray(rawVal.divisionIds)
+            ? Array.from(
+                new Set(
+                  rawVal.divisionIds
+                    .map((id) => String(id || '').trim())
+                    .filter((id) => validDivIds.has(id))
+                )
+              )
+            : [];
+          const defaultTeamName = rawVal.defaultTeamName
+            ? String(rawVal.defaultTeamName).trim().slice(0, 80)
+            : '';
+          const defaultPembimbing = rawVal.defaultPembimbing
+            ? String(rawVal.defaultPembimbing).trim().slice(0, 120)
+            : '';
+          const defaultTarget = rawVal.defaultTarget
+            ? String(rawVal.defaultTarget).trim().slice(0, 400)
+            : '';
+          const defaultScheduleLabel = rawVal.defaultScheduleLabel
+            ? String(rawVal.defaultScheduleLabel).trim().slice(0, 120)
+            : '';
+          if (
+            divisionIds.length > 0 ||
+            defaultTeamName ||
+            defaultPembimbing ||
+            defaultTarget ||
+            defaultScheduleLabel
+          ) {
+            mergedGroupConfigs[groupName] = {
+              groupName,
+              divisionIds,
+              ...(defaultTeamName ? { defaultTeamName } : {}),
+              ...(defaultPembimbing ? { defaultPembimbing } : {}),
+              ...(defaultTarget ? { defaultTarget } : {}),
+              ...(defaultScheduleLabel ? { defaultScheduleLabel } : {}),
+              updatedAt: new Date().toISOString(),
+            };
+          } else {
+            delete mergedGroupConfigs[groupName];
+          }
+        }
+      }
+
       const mergedPlacements: Record<string, InternStudentPlacement> = {
         ...(currentProgram.studentPlacements || {}),
       };
 
-      for (const [key, entry] of Object.entries(studentPlacements)) {
-        if (!entry || typeof entry !== 'object') continue;
-        const sid = String(entry.studentId || key).trim().slice(0, 80);
-        if (!sid) continue;
-        const studentObj = currentDb.students.find((s) => s.id === sid);
-        if (!studentObj) continue;
-        if (session.role === 'guru' && !isTeacherAuthorizedForStudent(teacher, studentObj)) {
-          continue;
-        }
-        const divisionIds = Array.isArray(entry.divisionIds)
-          ? Array.from(
-              new Set(
-                entry.divisionIds
-                  .map((id) => String(id || '').trim())
-                  .filter((id) => validDivIds.has(id))
+      if (studentPlacements && typeof studentPlacements === 'object') {
+        for (const [key, entry] of Object.entries(studentPlacements)) {
+          if (!entry || typeof entry !== 'object') continue;
+          const sid = String(entry.studentId || key).trim().slice(0, 80);
+          if (!sid) continue;
+          const studentObj = currentDb.students.find((s) => s.id === sid);
+          if (!studentObj) continue;
+          if (session.role === 'guru' && !isTeacherAuthorizedForStudent(teacher, studentObj)) {
+            continue;
+          }
+          const divisionIds = Array.isArray(entry.divisionIds)
+            ? Array.from(
+                new Set(
+                  entry.divisionIds
+                    .map((id) => String(id || '').trim())
+                    .filter((id) => validDivIds.has(id))
+                )
               )
-            )
-          : [];
-        const teamName = entry.teamName ? String(entry.teamName).trim().slice(0, 80) : '';
-        const customTarget = entry.customTarget
-          ? String(entry.customTarget).trim().slice(0, 400)
-          : '';
-        const targetRealizations: InternStudentPlacement['targetRealizations'] = {};
-        if (entry.targetRealizations && typeof entry.targetRealizations === 'object') {
-          for (const [tKey, tVal] of Object.entries(entry.targetRealizations)) {
-            if (!tVal || typeof tVal !== 'object') continue;
-            const cleanKey = String(tKey || '').trim().slice(0, 100);
-            if (!cleanKey) continue;
-            const status =
-              tVal.status === 'tercapai' || tVal.status === 'proses' ? tVal.status : 'belum';
-            const realisasi = tVal.realisasi ? String(tVal.realisasi).trim().slice(0, 220) : '';
-            const catatanPembimbing = tVal.catatanPembimbing
-              ? String(tVal.catatanPembimbing).trim().slice(0, 260)
-              : '';
-            if (status !== 'belum' || realisasi || catatanPembimbing) {
-              targetRealizations[cleanKey] = {
-                status,
-                ...(realisasi ? { realisasi } : {}),
-                ...(catatanPembimbing ? { catatanPembimbing } : {}),
-              };
+            : [];
+          const teamName = entry.teamName ? String(entry.teamName).trim().slice(0, 80) : '';
+          const customTarget = entry.customTarget
+            ? String(entry.customTarget).trim().slice(0, 400)
+            : '';
+          const completedJadwalIds = Array.isArray(entry.completedJadwalIds)
+            ? Array.from(
+                new Set(
+                  entry.completedJadwalIds
+                    .map((id) => String(id || '').trim().slice(0, 80))
+                    .filter(Boolean)
+                )
+              ).slice(0, 100)
+            : [];
+          const divisionNotes: Record<string, string> = {};
+          if (entry.divisionNotes && typeof entry.divisionNotes === 'object') {
+            for (const [dKey, dNote] of Object.entries(entry.divisionNotes)) {
+              const cleanDivId = String(dKey || '').trim().slice(0, 80);
+              const cleanNote = dNote ? String(dNote).trim().slice(0, 500) : '';
+              if (cleanDivId && validDivIds.has(cleanDivId) && cleanNote) {
+                divisionNotes[cleanDivId] = cleanNote;
+              }
             }
           }
-        }
-        if (
-          divisionIds.length > 0 ||
-          teamName ||
-          customTarget ||
-          Object.keys(targetRealizations).length > 0
-        ) {
-          mergedPlacements[sid] = {
-            studentId: sid,
-            divisionIds,
-            ...(teamName ? { teamName } : {}),
-            ...(customTarget ? { customTarget } : {}),
-            ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
-            updatedAt: new Date().toISOString(),
-          };
-        } else {
-          delete mergedPlacements[sid];
+          const targetRealizations: InternStudentPlacement['targetRealizations'] = {};
+          if (entry.targetRealizations && typeof entry.targetRealizations === 'object') {
+            for (const [tKey, tVal] of Object.entries(entry.targetRealizations)) {
+              if (!tVal || typeof tVal !== 'object') continue;
+              const cleanKey = String(tKey || '').trim().slice(0, 100);
+              if (!cleanKey) continue;
+              const status =
+                tVal.status === 'tercapai' || tVal.status === 'proses' ? tVal.status : 'belum';
+              const realisasi = tVal.realisasi ? String(tVal.realisasi).trim().slice(0, 220) : '';
+              const catatanPembimbing = tVal.catatanPembimbing
+                ? String(tVal.catatanPembimbing).trim().slice(0, 260)
+                : '';
+              if (status !== 'belum' || realisasi || catatanPembimbing) {
+                targetRealizations[cleanKey] = {
+                  status,
+                  ...(realisasi ? { realisasi } : {}),
+                  ...(catatanPembimbing ? { catatanPembimbing } : {}),
+                };
+              }
+            }
+          }
+          if (
+            divisionIds.length > 0 ||
+            teamName ||
+            customTarget ||
+            completedJadwalIds.length > 0 ||
+            Object.keys(divisionNotes).length > 0 ||
+            Object.keys(targetRealizations).length > 0
+          ) {
+            mergedPlacements[sid] = {
+              studentId: sid,
+              divisionIds,
+              ...(teamName ? { teamName } : {}),
+              ...(customTarget ? { customTarget } : {}),
+              ...(completedJadwalIds.length > 0 ? { completedJadwalIds } : {}),
+              ...(Object.keys(divisionNotes).length > 0 ? { divisionNotes } : {}),
+              ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
+              updatedAt: new Date().toISOString(),
+            };
+          } else {
+            delete mergedPlacements[sid];
+          }
         }
       }
+
+      const nextProgram = normalizeInternProgram({
+        ...currentProgram,
+        groupConfigs: mergedGroupConfigs,
+        studentPlacements: mergedPlacements,
+      });
 
       const nextTemplate: BrandingTemplateConfig = {
         ...DEFAULT_TEMPLATE_CONFIG,
         ...(currentDb.templateConfig || {}),
-        internProgramConfig: {
-          ...currentProgram,
-          studentPlacements: mergedPlacements,
-        },
+        internProgramConfig: nextProgram,
       };
 
       const nextDb =
         storage.mode === 'apps_script'
-          ? await saveTemplateConfigInAppsScript(storage.apiUrl, storage.secret, nextTemplate)
+          ? await saveInternProgramInAppsScript(
+              storage.apiUrl,
+              storage.secret,
+              nextTemplate,
+              currentDb
+            )
           : await saveTemplateConfigInSheet(storage.token, storage.spreadsheetId, nextTemplate);
 
       res.json({ data: scopeDatabaseForSession(nextDb, session) });
