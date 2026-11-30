@@ -944,6 +944,7 @@ export async function loadDatabaseFromSheet(
         : 'santri_ortu') as UserAccess['role'],
       linkedStudentId: String(r[4] || ''),
       statusAktif: String(r[5]).toUpperCase() !== 'TIDAK',
+      ...(r[6] !== undefined && String(r[6]).trim() ? { accessPin: String(r[6]).trim() } : {}),
     }));
 
   const tplRows = parseRows('Template_Branding');

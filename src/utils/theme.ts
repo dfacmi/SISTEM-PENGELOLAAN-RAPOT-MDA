@@ -1,5 +1,5 @@
-import { BrandingTemplateConfig, MdaAccentTheme } from '../types/mda';
-import { normalizeInternProgram } from './internship';
+import type { BrandingTemplateConfig, MdaAccentTheme } from '../types/mda.ts';
+import { normalizeInternProgram } from './internship.ts';
 
 export function getThemeStyles(theme: MdaAccentTheme = 'mda-emerald') {
   switch (theme) {

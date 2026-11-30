@@ -1,7 +1,7 @@
 import {
   DEFAULT_INTERN_PROGRAM_CONFIG,
   DEFAULT_INTERN_TRACKER_ITEMS,
-} from '../data/seedData';
+} from '../data/seedData.ts';
 import type {
   BrandingTemplateConfig,
   GradeWeights,
@@ -18,7 +18,7 @@ import type {
   InternTrackerGroup,
   InternTrackerItem,
   InternTrackerMode,
-} from '../types/mda';
+} from '../types/mda.ts';
 
 export const INTERN_STANDARD_GROUP_NAMES = [
   'MDA Putri',

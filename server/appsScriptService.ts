@@ -99,6 +99,17 @@ function normalizeDatabasePayload(
 ): MdaDatabase {
   const d = rawData && typeof rawData === 'object' ? rawData : {};
   const rawTpl = d.templateConfig && typeof d.templateConfig === 'object' ? d.templateConfig : {};
+
+  let safeInternProgram = DEFAULT_TEMPLATE_CONFIG.internProgramConfig;
+  try {
+    safeInternProgram = normalizeInternProgram(
+      rawTpl.internProgramConfig,
+      DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+    );
+  } catch {
+    safeInternProgram = DEFAULT_TEMPLATE_CONFIG.internProgramConfig;
+  }
+
   const baseTpl: BrandingTemplateConfig = {
     ...DEFAULT_TEMPLATE_CONFIG,
     ...rawTpl,
@@ -116,10 +127,7 @@ function normalizeDatabasePayload(
             Number(rawTpl.internLembarPerJuz) !== 10
           ? Math.min(200, Math.round(Number(rawTpl.internLembarPerJuz) * 2))
           : DEFAULT_TEMPLATE_CONFIG.internHalamanPerJuz || 20,
-    internProgramConfig: normalizeInternProgram(
-      rawTpl.internProgramConfig,
-      DEFAULT_TEMPLATE_CONFIG.internProgramConfig
-    ),
+    internProgramConfig: safeInternProgram,
     gradeWeights:
       rawTpl.gradeWeights && typeof rawTpl.gradeWeights === 'object'
         ? rawTpl.gradeWeights
@@ -133,7 +141,17 @@ function normalizeDatabasePayload(
   };
 
   const rawProfiles = Array.isArray(d.internProfiles) ? (d.internProfiles as InternProfile[]) : [];
-  const extracted = extractConfigCarriersFromProfiles(rawProfiles, baseTpl);
+  let extracted: { cleanProfiles: InternProfile[]; templateConfig: BrandingTemplateConfig };
+  try {
+    extracted = extractConfigCarriersFromProfiles(rawProfiles, baseTpl);
+  } catch {
+    extracted = {
+      cleanProfiles: rawProfiles.filter(
+        (p) => p && typeof p === 'object' && !isSystemConfigCarrierProfile(p)
+      ),
+      templateConfig: baseTpl,
+    };
+  }
 
   return {
     periods: Array.isArray(d.periods) ? d.periods : [],
@@ -155,33 +173,60 @@ function normalizeDatabasePayload(
   };
 }
 
-export async function readDatabaseFromAppsScript(apiUrl: string): Promise<MdaDatabase> {
+export async function readDatabaseFromAppsScript(
+  apiUrl: string,
+  options?: { timeoutMs?: number; retries?: number }
+): Promise<MdaDatabase> {
   const targetUrl = assertValidAppsScriptUrl(apiUrl);
-  const sep = targetUrl.includes('?') ? '&' : '?';
-  const cacheBustedUrl = `${targetUrl}${sep}_t=${Date.now()}`;
+  const timeoutMs = Math.max(3000, Number(options?.timeoutMs) || 20000);
+  const maxRetries = Math.max(0, Math.min(2, Number(options?.retries ?? 1)));
 
-  const res = await fetch(cacheBustedUrl, {
-    method: 'GET',
-    redirect: 'follow',
-    cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const sep = targetUrl.includes('?') ? '&' : '?';
+      const cacheBustedUrl = `${targetUrl}${sep}_t=${Date.now()}`;
+      const res = await fetch(cacheBustedUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+        },
+      });
 
-  const text = await res.text();
-  const parsed = parseAppsScriptJsonResponse(text, res.status);
+      const text = await res.text();
+      const parsed = parseAppsScriptJsonResponse(text, res.status);
 
-  if (!res.ok || parsed?.status === 'error') {
-    throw new Error(
-      parsed?.message ||
-        parsed?.error ||
-        `Gagal membaca data dari Google Apps Script (HTTP ${res.status}).`
-    );
+      if (!res.ok || parsed?.status === 'error') {
+        throw new Error(
+          parsed?.message ||
+            parsed?.error ||
+            `Gagal membaca data dari Google Apps Script (HTTP ${res.status}).`
+        );
+      }
+
+      const dataNode = parsed?.data !== undefined ? parsed.data : parsed;
+      return normalizeDatabasePayload(dataNode, targetUrl, parsed?.updatedAt);
+    } catch (err: any) {
+      lastError =
+        err?.name === 'AbortError'
+          ? new Error('Waktu koneksi ke Google Apps Script habis (timeout).')
+          : err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  const dataNode = parsed?.data !== undefined ? parsed.data : parsed;
-  return normalizeDatabasePayload(dataNode, targetUrl, parsed?.updatedAt);
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Gagal membaca data dari Google Apps Script.');
 }
 
 export async function saveAllToAppsScript(
