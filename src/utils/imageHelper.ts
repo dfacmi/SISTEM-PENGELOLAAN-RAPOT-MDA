@@ -240,11 +240,83 @@ function drawBoundedWorkingCanvas(
   return canvas;
 }
 
+const SIGNATURE_MAX_SHEET_CHARS = 12000;
+const STAMP_MAX_SHEET_CHARS = 12000;
+
+function encodeTransparentCanvasUnderLimit(
+  srcCanvas: HTMLCanvasElement,
+  cropX: number,
+  cropY: number,
+  cropW: number,
+  cropH: number,
+  options: {
+    widthSteps: number[];
+    qualitySteps: number[];
+    maxChars: number;
+  }
+): string {
+  const supportsWebp = detectWebpEncoderSupport();
+  const widthSteps = Array.from(
+    new Set(options.widthSteps.map((w) => Math.max(80, Math.round(w))))
+  ).sort((a, b) => b - a);
+  const mimeOrder = supportsWebp ? (['image/webp', 'image/png'] as const) : (['image/png'] as const);
+
+  let smallestOut = '';
+
+  for (const mime of mimeOrder) {
+    for (const dim of widthSteps) {
+      const scale = Math.min(1, dim / Math.max(cropW, cropH));
+      const outW = Math.max(1, Math.round(cropW * scale));
+      const outH = Math.max(1, Math.round(cropH * scale));
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = outW;
+      outCanvas.height = outH;
+      const outCtx = outCanvas.getContext('2d');
+      if (!outCtx) continue;
+      outCtx.clearRect(0, 0, outW, outH);
+      outCtx.imageSmoothingEnabled = true;
+      outCtx.imageSmoothingQuality = 'high';
+      outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+
+      if (mime === 'image/webp') {
+        for (const q of options.qualitySteps) {
+          const candidate = outCanvas.toDataURL('image/webp', q);
+          if (!candidate.startsWith('data:image/webp')) continue;
+          if (!smallestOut || candidate.length < smallestOut.length) {
+            smallestOut = candidate;
+          }
+          if (candidate.length <= options.maxChars) {
+            outCanvas.width = 0;
+            outCanvas.height = 0;
+            return candidate;
+          }
+        }
+      } else {
+        const pngCandidate = outCanvas.toDataURL('image/png');
+        if (!smallestOut || pngCandidate.length < smallestOut.length) {
+          smallestOut = pngCandidate;
+        }
+        if (pngCandidate.length <= options.maxChars) {
+          outCanvas.width = 0;
+          outCanvas.height = 0;
+          return pngCandidate;
+        }
+      }
+
+      outCanvas.width = 0;
+      outCanvas.height = 0;
+    }
+  }
+
+  return smallestOut;
+}
+
 function cropAndCleanSignatureImage(
   img: HTMLImageElement,
-  maxWidth = 460
+  maxWidth = 280,
+  maxChars = SIGNATURE_MAX_SHEET_CHARS
 ): { dataUrl: string; blob: Blob | null } {
-  const srcCanvas = drawBoundedWorkingCanvas(img, 1100);
+  const srcCanvas = drawBoundedWorkingCanvas(img, 960);
   if (!srcCanvas) return { dataUrl: '', blob: null };
   const srcW = srcCanvas.width;
   const srcH = srcCanvas.height;
@@ -378,29 +450,12 @@ function cropAndCleanSignatureImage(
   const cropW = hasInk ? Math.min(srcW - cropX, maxX - minX + 1 + pad * 2) : srcW;
   const cropH = hasInk ? Math.min(srcH - cropY, maxY - minY + 1 + pad * 2) : srcH;
 
-  const targetDims = [maxWidth, 380, 300, 240, 180];
-  let finalOut = '';
-
-  for (const dim of targetDims) {
-    const scale = Math.min(1, dim / Math.max(cropW, cropH));
-    const outW = Math.max(1, Math.round(cropW * scale));
-    const outH = Math.max(1, Math.round(cropH * scale));
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = outW;
-    outCanvas.height = outH;
-    const outCtx = outCanvas.getContext('2d');
-    if (!outCtx) continue;
-    outCtx.imageSmoothingEnabled = true;
-    outCtx.imageSmoothingQuality = 'high';
-    outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
-    const pngCandidate = outCanvas.toDataURL('image/png');
-    finalOut = pngCandidate;
-    outCanvas.width = 0;
-    outCanvas.height = 0;
-    if (pngCandidate.length <= 42000) {
-      break;
-    }
-  }
+  const targetMaxW = Math.min(280, Math.max(120, maxWidth));
+  const finalOut = encodeTransparentCanvasUnderLimit(srcCanvas, cropX, cropY, cropW, cropH, {
+    widthSteps: [targetMaxW, 240, 200, 160, 130],
+    qualitySteps: [0.82, 0.72, 0.62, 0.5, 0.42],
+    maxChars,
+  });
 
   srcCanvas.width = 0;
   srcCanvas.height = 0;
@@ -410,9 +465,10 @@ function cropAndCleanSignatureImage(
 
 function cropAndCleanStampImage(
   img: HTMLImageElement,
-  maxWidth = 380
+  maxWidth = 240,
+  maxChars = STAMP_MAX_SHEET_CHARS
 ): { dataUrl: string; blob: Blob | null } {
-  const srcCanvas = drawBoundedWorkingCanvas(img, 960);
+  const srcCanvas = drawBoundedWorkingCanvas(img, 900);
   if (!srcCanvas) return { dataUrl: '', blob: null };
   const srcW = srcCanvas.width;
   const srcH = srcCanvas.height;
@@ -493,49 +549,12 @@ function cropAndCleanStampImage(
   const cropW = hasInk ? Math.min(srcW - cropX, maxX - minX + 1 + pad * 2) : srcW;
   const cropH = hasInk ? Math.min(srcH - cropY, maxY - minY + 1 + pad * 2) : srcH;
 
-  const targetDims = [maxWidth, 320, 260, 210];
-  let finalOut = '';
-
-  for (const dim of targetDims) {
-    const scale = Math.min(1, dim / Math.max(cropW, cropH));
-    const outW = Math.max(1, Math.round(cropW * scale));
-    const outH = Math.max(1, Math.round(cropH * scale));
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = outW;
-    outCanvas.height = outH;
-    const outCtx = outCanvas.getContext('2d');
-    if (!outCtx) continue;
-    outCtx.imageSmoothingEnabled = true;
-    outCtx.imageSmoothingQuality = 'high';
-    outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
-
-    const pngOut = outCanvas.toDataURL('image/png');
-    if (pngOut.length <= 42000) {
-      finalOut = pngOut;
-      outCanvas.width = 0;
-      outCanvas.height = 0;
-      break;
-    }
-
-    // Try transparent WebP when stamp colors make PNG larger than 42k chars
-    let matchedWebp = '';
-    for (const q of [0.88, 0.78, 0.68]) {
-      const webpOut = outCanvas.toDataURL('image/webp', q);
-      if (webpOut.startsWith('data:image/webp') && webpOut.length <= 42000) {
-        matchedWebp = webpOut;
-        break;
-      }
-      if (!finalOut || webpOut.length < finalOut.length) {
-        finalOut = webpOut.startsWith('data:image/webp') ? webpOut : pngOut;
-      }
-    }
-    outCanvas.width = 0;
-    outCanvas.height = 0;
-    if (matchedWebp) {
-      finalOut = matchedWebp;
-      break;
-    }
-  }
+  const targetMaxW = Math.min(240, Math.max(120, maxWidth));
+  const finalOut = encodeTransparentCanvasUnderLimit(srcCanvas, cropX, cropY, cropW, cropH, {
+    widthSteps: [targetMaxW, 200, 170, 140, 120],
+    qualitySteps: [0.82, 0.72, 0.6, 0.48, 0.4],
+    maxChars,
+  });
 
   srcCanvas.width = 0;
   srcCanvas.height = 0;
@@ -545,11 +564,11 @@ function cropAndCleanStampImage(
 
 /**
  * Crops excess transparent/white-paper margins around a signature file, removes
- * light paper background, and boosts ink stroke clarity.
+ * light paper background, boosts ink stroke clarity, and encodes transparent WebP <= 12k chars.
  */
 export async function processSignatureImageToDataUrl(
   file: File,
-  maxWidth = 460
+  maxWidth = 280
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -558,11 +577,16 @@ export async function processSignatureImageToDataUrl(
       const img = new Image();
       img.onerror = () => reject(new Error('Format gambar tanda tangan tidak didukung.'));
       img.onload = () => {
-        const { dataUrl, blob } = cropAndCleanSignatureImage(img, maxWidth);
+        const { dataUrl, blob } = cropAndCleanSignatureImage(
+          img,
+          maxWidth,
+          SIGNATURE_MAX_SHEET_CHARS
+        );
+        const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
         const croppedFile =
           blob && dataUrl
-            ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '_ttd.png', {
-                type: blob.type || 'image/png',
+            ? new File([blob], file.name.replace(/\.[^.]+$/, '') + `_ttd.${ext}`, {
+                type: blob.type || 'image/webp',
               })
             : null;
         resolve({ dataUrl, croppedFile });
@@ -574,11 +598,12 @@ export async function processSignatureImageToDataUrl(
 }
 
 /**
- * Auto-trims transparent/paper borders on an institution stamp while preserving stamp ink colors.
+ * Auto-trims transparent/paper borders on an institution stamp while preserving stamp ink colors,
+ * encoded as extra-light transparent WebP <= 12k chars for safe Google Sheets storage.
  */
 export async function processStampImageToDataUrl(
   file: File,
-  maxWidth = 380
+  maxWidth = 240
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -587,12 +612,16 @@ export async function processStampImageToDataUrl(
       const img = new Image();
       img.onerror = () => reject(new Error('Format gambar stempel tidak didukung.'));
       img.onload = () => {
-        const { dataUrl, blob } = cropAndCleanStampImage(img, maxWidth);
+        const { dataUrl, blob } = cropAndCleanStampImage(
+          img,
+          maxWidth,
+          STAMP_MAX_SHEET_CHARS
+        );
         const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
         const croppedFile =
           blob && dataUrl
             ? new File([blob], file.name.replace(/\.[^.]+$/, '') + `_stempel.${ext}`, {
-                type: blob.type || 'image/png',
+                type: blob.type || 'image/webp',
               })
             : null;
         resolve({ dataUrl, croppedFile });
@@ -628,11 +657,49 @@ async function fetchImageAsDataUrl(cleanUrl: string): Promise<string> {
 }
 
 /**
+ * Re-compresses an existing oversized signature or stamp DataURL into transparent WebP <= 12,000 chars
+ * before syncing to Google Sheets. Non-data URLs and already compact WebP assets are returned untouched.
+ */
+export async function compactSignatureAssetDataUrl(
+  rawUrl: string | undefined | null,
+  mode: 'signature' | 'stamp' = 'signature',
+  maxChars = SIGNATURE_MAX_SHEET_CHARS
+): Promise<string> {
+  const clean = normalizeDisplayImageUrl(rawUrl);
+  if (!clean || !clean.startsWith('data:image/')) return clean;
+  if (clean.startsWith('data:image/webp') && clean.length <= maxChars) {
+    return clean;
+  }
+  if (clean.length <= Math.min(maxChars, 9500)) {
+    return clean;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(clean);
+    img.onload = () => {
+      const processed =
+        mode === 'stamp'
+          ? cropAndCleanStampImage(img, 240, maxChars)
+          : cropAndCleanSignatureImage(img, 280, maxChars);
+      if (processed.dataUrl && processed.dataUrl.length <= clean.length) {
+        resolve(processed.dataUrl);
+      } else if (processed.dataUrl && processed.dataUrl.length <= maxChars) {
+        resolve(processed.dataUrl);
+      } else {
+        resolve(clean);
+      }
+    };
+    img.src = clean;
+  });
+}
+
+/**
  * Auto-trims white/transparent margins & sharpens ink on an already uploaded signature URL or DataURL.
  */
 export async function trimSignatureSourceToDataUrl(
   rawUrl: string,
-  maxWidth = 460
+  maxWidth = 280
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   const cleanUrl = normalizeDisplayImageUrl(rawUrl);
   if (!cleanUrl) {
@@ -643,12 +710,19 @@ export async function trimSignatureSourceToDataUrl(
     const img = new Image();
     img.onerror = () => reject(new Error('Gambar tanda tangan tidak dapat diproses.'));
     img.onload = () => {
-      const { dataUrl, blob } = cropAndCleanSignatureImage(img, maxWidth);
+      const { dataUrl, blob } = cropAndCleanSignatureImage(
+        img,
+        maxWidth,
+        SIGNATURE_MAX_SHEET_CHARS
+      );
       if (!dataUrl) {
         reject(new Error('Tidak dapat merapikan gambar tanda tangan.'));
         return;
       }
-      const croppedFile = blob ? new File([blob], 'ttd_trimmed.png', { type: 'image/png' }) : null;
+      const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
+      const croppedFile = blob
+        ? new File([blob], `ttd_trimmed.${ext}`, { type: blob.type || 'image/webp' })
+        : null;
       resolve({ dataUrl, croppedFile });
     };
     img.src = dataSrc;
@@ -660,7 +734,7 @@ export async function trimSignatureSourceToDataUrl(
  */
 export async function trimStampSourceToDataUrl(
   rawUrl: string,
-  maxWidth = 380
+  maxWidth = 240
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   const cleanUrl = normalizeDisplayImageUrl(rawUrl);
   if (!cleanUrl) {
@@ -671,14 +745,18 @@ export async function trimStampSourceToDataUrl(
     const img = new Image();
     img.onerror = () => reject(new Error('Gambar stempel tidak dapat diproses.'));
     img.onload = () => {
-      const { dataUrl, blob } = cropAndCleanStampImage(img, maxWidth);
+      const { dataUrl, blob } = cropAndCleanStampImage(
+        img,
+        maxWidth,
+        STAMP_MAX_SHEET_CHARS
+      );
       if (!dataUrl) {
         reject(new Error('Tidak dapat merapikan gambar stempel.'));
         return;
       }
       const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
       const croppedFile = blob
-        ? new File([blob], `stempel_trimmed.${ext}`, { type: blob.type || 'image/png' })
+        ? new File([blob], `stempel_trimmed.${ext}`, { type: blob.type || 'image/webp' })
         : null;
       resolve({ dataUrl, croppedFile });
     };
@@ -695,11 +773,12 @@ const enhancedImageCache = new Map<string, Promise<string>>();
 export function enhanceAssetSourceCached(
   rawUrl: string | undefined | null,
   mode: 'signature' | 'stamp' = 'signature',
-  maxWidth = 460
+  maxWidth?: number
 ): Promise<string> {
   const cleanUrl = normalizeDisplayImageUrl(rawUrl);
   if (!cleanUrl) return Promise.resolve('');
-  const cacheKey = `${mode}:${maxWidth}:${cleanUrl}`;
+  const effectiveMaxWidth = maxWidth ?? (mode === 'stamp' ? 240 : 280);
+  const cacheKey = `${mode}:${effectiveMaxWidth}:${cleanUrl}`;
   const existing = enhancedImageCache.get(cacheKey);
   if (existing) return existing;
 
@@ -707,8 +786,8 @@ export function enhanceAssetSourceCached(
     try {
       const res =
         mode === 'stamp'
-          ? await trimStampSourceToDataUrl(cleanUrl, maxWidth)
-          : await trimSignatureSourceToDataUrl(cleanUrl, maxWidth);
+          ? await trimStampSourceToDataUrl(cleanUrl, effectiveMaxWidth)
+          : await trimSignatureSourceToDataUrl(cleanUrl, effectiveMaxWidth);
       return res.dataUrl || cleanUrl;
     } catch {
       return cleanUrl;

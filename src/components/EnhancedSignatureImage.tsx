@@ -21,10 +21,11 @@ export const EnhancedSignatureImage: React.FC<EnhancedSignatureImageProps> = ({
   src,
   alt,
   mode = 'signature',
-  maxWidth = 460,
+  maxWidth,
   className = '',
   style,
 }) => {
+  const effectiveMaxWidth = maxWidth ?? (mode === 'stamp' ? 240 : 280);
   const normalized = normalizeDisplayImageUrl(src);
   const [resolvedSrc, setResolvedSrc] = useState<string>(normalized);
   const [enhancing, setEnhancing] = useState<boolean>(Boolean(normalized));
@@ -39,7 +40,7 @@ export const EnhancedSignatureImage: React.FC<EnhancedSignatureImageProps> = ({
     }
 
     setEnhancing(true);
-    enhanceAssetSourceCached(base, mode, maxWidth)
+    enhanceAssetSourceCached(base, mode, effectiveMaxWidth)
       .then((enhanced) => {
         if (!cancelled && enhanced) {
           setResolvedSrc(enhanced);

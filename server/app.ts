@@ -17,6 +17,7 @@ import {
   getServiceAccountStatus,
   mergeLocalSnapshotIntoSheet,
   readDatabaseFromSheet,
+  saveSignatureSettingsInSheet,
   saveTemplateConfigInSheet,
   saveUserAccessInSheet,
   uploadBufferToDrive,
@@ -46,6 +47,7 @@ import {
   saveCbtQuestionsForExamInAppsScript,
   saveInternProgramInAppsScript,
   saveSectionInAppsScript,
+  saveSignatureSettingsInAppsScript,
   saveTemplateConfigInAppsScript,
   saveTrackerConfigInAppsScript,
   saveUserAccessInAppsScript,
@@ -1597,6 +1599,89 @@ export function createApiApp(): express.Express {
       res.json({ data: scopeDatabaseForSession(nextDb, req.session!) });
     } catch (err: any) {
       res.status(502).json({ error: err.message || 'Gagal menyimpan template.' });
+    }
+  });
+
+  app.post('/api/template/signatures/save', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      if (req.session!.role !== 'admin') {
+        res.status(403).json({ error: 'Hanya Admin yang dapat mengubah tanda tangan & stempel.' });
+        return;
+      }
+      const storage = await resolveBackendStorage(req);
+      if (storage.mode === 'none') {
+        res.status(503).json({ error: 'Google Sheets belum terhubung.' });
+        return;
+      }
+      const { templateConfig, periods, teachers } = req.body as {
+        templateConfig?: BrandingTemplateConfig;
+        periods?: AcademicPeriod[];
+        teachers?: TeacherClass[];
+      };
+      if (!templateConfig) {
+        res.status(400).json({ error: 'Konfigurasi tanda tangan & template kosong.' });
+        return;
+      }
+
+      const checkCellLimit = (val: unknown, label: string) => {
+        if (typeof val === 'string' && val.length > 45000) {
+          throw Object.assign(
+            new Error(
+              `Ukuran gambar ${label} (${val.length.toLocaleString('id-ID')} karakter) melebihi batas sel Google Sheets (45.000 karakter).`
+            ),
+            { statusCode: 400 }
+          );
+        }
+      };
+
+      checkCellLimit(templateConfig.stempelUrl, 'Stempel Lembaga');
+      checkCellLimit(templateConfig.customLogoUrl, 'Logo Lembaga');
+      checkCellLimit(templateConfig.coverPhotoUrl, 'Foto Cover');
+      for (const p of Array.isArray(periods) ? periods : []) {
+        if (!p) continue;
+        checkCellLimit(p.ttdMudirUrl, `TTD Mudir (${p.semester} ${p.tahunAkademik})`);
+        checkCellLimit(p.ttdKepalaUnitUrl, `TTD Kepala Unit (${p.semester} ${p.tahunAkademik})`);
+      }
+      for (const t of Array.isArray(teachers) ? teachers : []) {
+        if (!t) continue;
+        checkCellLimit(t.ttdUrl, `TTD Wali Kelas (${t.nama})`);
+      }
+
+      const normalizedTemplate: BrandingTemplateConfig = {
+        ...DEFAULT_TEMPLATE_CONFIG,
+        ...templateConfig,
+        ttdScalePct: Number.isFinite(Number(templateConfig.ttdScalePct))
+          ? Math.max(60, Math.min(140, Math.round(Number(templateConfig.ttdScalePct))))
+          : 100,
+        stempelScalePct: Number.isFinite(Number(templateConfig.stempelScalePct))
+          ? Math.max(70, Math.min(130, Math.round(Number(templateConfig.stempelScalePct))))
+          : 100,
+        stempelUrl: typeof templateConfig.stempelUrl === 'string' ? templateConfig.stempelUrl : '',
+        stempelOnMudir:
+          typeof templateConfig.stempelOnMudir === 'boolean'
+            ? templateConfig.stempelOnMudir
+            : true,
+      };
+
+      const nextDb =
+        storage.mode === 'apps_script'
+          ? await saveSignatureSettingsInAppsScript(storage.apiUrl, storage.secret, {
+              templateConfig: normalizedTemplate,
+              periods: Array.isArray(periods) ? periods : [],
+              teachers: Array.isArray(teachers) ? teachers : [],
+            })
+          : await saveSignatureSettingsInSheet(storage.token, storage.spreadsheetId, {
+              templateConfig: normalizedTemplate,
+              periods: Array.isArray(periods) ? periods : [],
+              teachers: Array.isArray(teachers) ? teachers : [],
+            });
+
+      res.json({ data: scopeDatabaseForSession(nextDb, req.session!) });
+    } catch (err: any) {
+      const code = Number(err?.statusCode) === 400 ? 400 : 502;
+      res.status(code).json({
+        error: err?.message || 'Gagal menyimpan tanda tangan & stempel ke Google Sheets.',
+      });
     }
   });
 

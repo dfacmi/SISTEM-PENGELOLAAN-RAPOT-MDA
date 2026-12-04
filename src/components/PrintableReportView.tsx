@@ -1690,7 +1690,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                                 src={tpl.stempelUrl}
                                 alt="Stempel Lembaga"
                                 mode="stamp"
-                                maxWidth={380}
+                                maxWidth={240}
                                 className="absolute left-3 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20"
                                 style={{
                                   width: `${stempelSizePx}px`,

@@ -144,7 +144,12 @@ async function apiFetch<T>(
     return executeDirectAppsScriptFallback<T>(path, method, options.body, sessionToken);
   }
 
-  const data = await res.json();
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    return executeDirectAppsScriptFallback<T>(path, method, options.body, sessionToken);
+  }
 
   if (!res.ok) {
     if (res.status === 409 && data?.code === 'VERSION_CONFLICT') {
@@ -500,6 +505,26 @@ export async function saveTemplateOnServer(params: {
   return apiFetch('/api/template/save', {
     method: 'POST',
     body: { templateConfig: params.templateConfig, spreadsheetId: params.spreadsheetId },
+    googleAccessToken: params.googleAccessToken,
+    spreadsheetId: params.spreadsheetId,
+  });
+}
+
+export async function saveSignatureSettingsOnServer(params: {
+  templateConfig: BrandingTemplateConfig;
+  periods: AcademicPeriod[];
+  teachers: TeacherClass[];
+  googleAccessToken?: string | null;
+  spreadsheetId?: string | null;
+}): Promise<{ data: MdaDatabase }> {
+  return apiFetch('/api/template/signatures/save', {
+    method: 'POST',
+    body: {
+      templateConfig: params.templateConfig,
+      periods: params.periods,
+      teachers: params.teachers,
+      spreadsheetId: params.spreadsheetId,
+    },
     googleAccessToken: params.googleAccessToken,
     spreadsheetId: params.spreadsheetId,
   });

@@ -30,6 +30,9 @@ interface TemplateSettingsViewProps {
   config: BrandingTemplateConfig;
   periods?: AcademicPeriod[];
   teachers?: TeacherClass[];
+  defaultYear?: string;
+  defaultSemester?: 'Gasal' | 'Genap';
+  syncError?: string | null;
   isGoogleConnected: boolean;
   isBusy?: boolean;
   initialTab?: 'tampilan' | 'narasi' | 'rapor' | 'ttd';
@@ -72,6 +75,9 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
   config,
   periods = [],
   teachers = [],
+  defaultYear = '2026/2027',
+  defaultSemester = 'Gasal',
+  syncError = null,
   isGoogleConnected,
   isBusy = false,
   initialTab = 'narasi',
@@ -79,15 +85,42 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
   onSaveSignatureSettings,
   onUploadAssetToDrive,
 }) => {
+  const buildFallbackPeriods = (
+    incoming: AcademicPeriod[],
+    yr: string,
+    sem: 'Gasal' | 'Genap'
+  ): AcademicPeriod[] => {
+    if (incoming.length > 0) return incoming;
+    return [
+      {
+        id: `per-${yr.replace(/[^0-9]/g, '') || '2026'}-${sem.toLowerCase()}`,
+        tahunAkademik: yr || '2026/2027',
+        semester: sem,
+        tanggalRapor: 'Bekasi, 20 Desember 2026',
+        kkmDiniyah: 60,
+        kkmTahfidz: 70,
+        kkmDigital: 70,
+        kepalaUnitMda: 'Ust. Abdullah',
+        mudirPesantren: 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd',
+        isActive: true,
+        ttdKepalaUnitUrl: '',
+        ttdMudirUrl: '',
+      },
+    ];
+  };
+
   const [activeTab, setActiveTab] = useState<'tampilan' | 'narasi' | 'rapor' | 'ttd'>(initialTab);
   const [draft, setDraft] = useState<BrandingTemplateConfig>({
     ...DEFAULT_TEMPLATE_CONFIG,
     ...config,
   });
-  const [draftPeriods, setDraftPeriods] = useState<AcademicPeriod[]>(periods);
+  const [draftPeriods, setDraftPeriods] = useState<AcademicPeriod[]>(() =>
+    buildFallbackPeriods(periods, defaultYear, defaultSemester)
+  );
   const [draftTeachers, setDraftTeachers] = useState<TeacherClass[]>(teachers);
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>(() => {
-    const active = periods.find((p) => p.isActive) || periods[0];
+    const initial = buildFallbackPeriods(periods, defaultYear, defaultSemester);
+    const active = initial.find((p) => p.isActive) || initial[0];
     return active?.id || '';
   });
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(() => {
@@ -108,12 +141,13 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
   }, [config]);
 
   useEffect(() => {
-    setDraftPeriods(periods);
-    if (periods.length > 0 && !periods.some((p) => p.id === selectedPeriodId)) {
-      const active = periods.find((p) => p.isActive) || periods[0];
+    const nextList = buildFallbackPeriods(periods, defaultYear, defaultSemester);
+    setDraftPeriods(nextList);
+    if (nextList.length > 0 && !nextList.some((p) => p.id === selectedPeriodId)) {
+      const active = nextList.find((p) => p.isActive) || nextList[0];
       setSelectedPeriodId(active?.id || '');
     }
-  }, [periods, selectedPeriodId]);
+  }, [periods, defaultYear, defaultSemester, selectedPeriodId]);
 
   useEffect(() => {
     setDraftTeachers(teachers);
@@ -192,8 +226,8 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
     try {
       const processed =
         target === 'stempel'
-          ? await processStampImageToDataUrl(file, 380)
-          : await processSignatureImageToDataUrl(file, 460);
+          ? await processStampImageToDataUrl(file, 240)
+          : await processSignatureImageToDataUrl(file, 280);
       const dataUrl = processed.dataUrl;
       if (!dataUrl) {
         setUploadNotice('Gambar tidak dapat diproses. Coba pilih file PNG atau JPG yang jelas.');
@@ -305,56 +339,63 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="w-full max-w-full flex items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+      <div className="w-full max-w-full flex flex-wrap items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-2xl">
         <button
           type="button"
           onClick={() => setActiveTab('narasi')}
-          className={`shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'narasi'
               ? 'bg-emerald-600 text-white'
               : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
           }`}
         >
-          <FileText className="w-4 h-4" />
-          <span>Narasi &amp; Kalimat Dashboard</span>
+          <FileText className="w-4 h-4 shrink-0" />
+          <span>Teks &amp; Beranda</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('rapor')}
-          className={`shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'rapor'
               ? 'bg-emerald-600 text-white'
               : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
           }`}
         >
-          <LayoutTemplate className="w-4 h-4" />
-          <span>Identitas Lembaga &amp; Teks Rapor PDF</span>
+          <LayoutTemplate className="w-4 h-4 shrink-0" />
+          <span>Identitas Lembaga</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('tampilan')}
-          className={`shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'tampilan'
               ? 'bg-emerald-600 text-white'
               : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
           }`}
         >
-          <Palette className="w-4 h-4" />
-          <span>Tema Warna, Logo &amp; Foto Cover</span>
+          <Palette className="w-4 h-4 shrink-0" />
+          <span>Tema Warna &amp; Logo</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('ttd')}
-          className={`shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
             activeTab === 'ttd'
               ? 'bg-emerald-600 text-white'
               : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
           }`}
         >
-          <PenTool className="w-4 h-4" />
-          <span>Tanda Tangan &amp; Stempel e-Rapor</span>
+          <PenTool className="w-4 h-4 shrink-0" />
+          <span>Tanda Tangan &amp; Stempel</span>
         </button>
       </div>
+
+      {syncError && activeTab !== 'ttd' && (
+        <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-medium text-rose-800 break-words">
+          <span className="font-bold">Gagal Sinkron Google Sheets: </span>
+          <span>{syncError}</span>
+        </div>
+      )}
 
       {/* TAB 1: NARASI & KALIMAT DASHBOARD */}
       {activeTab === 'narasi' && (
@@ -929,9 +970,15 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
               </button>
             </div>
 
-            {uploadNotice && (
-              <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-medium text-rose-700">
-                {uploadNotice}
+            {(uploadNotice || syncError) && (
+              <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-medium text-rose-800 break-words space-y-1">
+                {uploadNotice && <div>{uploadNotice}</div>}
+                {syncError && (
+                  <div>
+                    <span className="font-bold">Gagal Sinkron Google Sheets: </span>
+                    <span>{syncError}</span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1133,7 +1180,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                                   src={draft.stempelUrl}
                                   alt="Stempel Lembaga"
                                   mode="stamp"
-                                  maxWidth={380}
+                                  maxWidth={240}
                                   className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20 select-none"
                                   style={{
                                     width: `${stampSizePx}px`,
@@ -1366,7 +1413,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                     src={draft.stempelUrl}
                     alt="Preview Stempel Lembaga"
                     mode="stamp"
-                    maxWidth={380}
+                    maxWidth={240}
                     className="max-h-22 max-w-full object-contain mix-blend-multiply"
                   />
                 ) : (

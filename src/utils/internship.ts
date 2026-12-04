@@ -29,6 +29,7 @@ export const INTERN_STANDARD_GROUP_NAMES = [
 export const INTERN_PROGRAM_CONFIG_CARRIER_ID = '__MDA_INTERN_PROGRAM_CONFIG__';
 export const GRADE_WEIGHTS_CONFIG_CARRIER_ID = '__MDA_GRADE_WEIGHTS_CONFIG__';
 export const TRACKER_ITEMS_CONFIG_CARRIER_ID = '__MDA_TRACKER_ITEMS_CONFIG__';
+export const SIGNATURE_CONFIG_CARRIER_ID = '__MDA_SIGNATURE_CONFIG__';
 
 export function isSystemConfigCarrierProfile(
   p?: Partial<InternProfile> | null
@@ -44,7 +45,9 @@ export function isSystemConfigCarrierProfile(
     id === GRADE_WEIGHTS_CONFIG_CARRIER_ID ||
     sid === GRADE_WEIGHTS_CONFIG_CARRIER_ID ||
     id === TRACKER_ITEMS_CONFIG_CARRIER_ID ||
-    sid === TRACKER_ITEMS_CONFIG_CARRIER_ID
+    sid === TRACKER_ITEMS_CONFIG_CARRIER_ID ||
+    id === SIGNATURE_CONFIG_CARRIER_ID ||
+    sid === SIGNATURE_CONFIG_CARRIER_ID
   );
 }
 
@@ -1326,6 +1329,34 @@ export function buildTrackerItemsCarrierProfile(
   );
 }
 
+export function buildSignatureConfigCarrierProfile(
+  templateConfig?: Partial<BrandingTemplateConfig> | null
+): InternProfile {
+  const ttdScalePct = Number.isFinite(Number(templateConfig?.ttdScalePct))
+    ? Math.max(60, Math.min(140, Math.round(Number(templateConfig?.ttdScalePct))))
+    : 100;
+  const stempelScalePct = Number.isFinite(Number(templateConfig?.stempelScalePct))
+    ? Math.max(70, Math.min(130, Math.round(Number(templateConfig?.stempelScalePct))))
+    : 100;
+  const stempelUrl =
+    typeof templateConfig?.stempelUrl === 'string' ? templateConfig.stempelUrl : '';
+  const stempelOnMudir =
+    typeof templateConfig?.stempelOnMudir === 'boolean'
+      ? templateConfig.stempelOnMudir
+      : true;
+
+  return encodeConfigCarrierProfile(
+    SIGNATURE_CONFIG_CARRIER_ID,
+    'MDA_SIGNATURE_CONFIG_V1',
+    {
+      ttdScalePct,
+      stempelScalePct,
+      stempelUrl,
+      stempelOnMudir,
+    }
+  );
+}
+
 export function extractConfigCarriersFromProfiles(
   rawProfiles: InternProfile[] | undefined,
   baseTemplate: BrandingTemplateConfig
@@ -1389,6 +1420,31 @@ export function extractConfigCarriersFromProfiles(
           internHalamanPerJuz: Math.round(h),
         };
       }
+    } else if (cid === SIGNATURE_CONFIG_CARRIER_ID) {
+      if (Number.isFinite(Number(decoded.ttdScalePct))) {
+        nextTpl = {
+          ...nextTpl,
+          ttdScalePct: Math.max(60, Math.min(140, Math.round(Number(decoded.ttdScalePct)))),
+        };
+      }
+      if (Number.isFinite(Number(decoded.stempelScalePct))) {
+        nextTpl = {
+          ...nextTpl,
+          stempelScalePct: Math.max(70, Math.min(130, Math.round(Number(decoded.stempelScalePct)))),
+        };
+      }
+      if (typeof decoded.stempelUrl === 'string') {
+        nextTpl = {
+          ...nextTpl,
+          stempelUrl: decoded.stempelUrl,
+        };
+      }
+      if (typeof decoded.stempelOnMudir === 'boolean') {
+        nextTpl = {
+          ...nextTpl,
+          stempelOnMudir: decoded.stempelOnMudir,
+        };
+      }
     }
   }
 
@@ -1423,6 +1479,15 @@ export function embedConfigCarriersInProfiles(
         templateConfig.internHalamanPerJuz
       )
     );
+  }
+  if (
+    templateConfig &&
+    (templateConfig.stempelUrl ||
+      templateConfig.ttdScalePct !== undefined ||
+      templateConfig.stempelScalePct !== undefined ||
+      templateConfig.stempelOnMudir !== undefined)
+  ) {
+    carriers.push(buildSignatureConfigCarrierProfile(templateConfig));
   }
   return [...cleanProfiles, ...carriers];
 }

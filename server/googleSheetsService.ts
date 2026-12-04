@@ -351,7 +351,7 @@ async function resolveAssetForSheet(
 ): Promise<string> {
   if (!url) return '';
   if (!url.startsWith('data:')) return url;
-  if (url.length > 20000) {
+  if (url.length > 24000) {
     const parsed = dataUrlToBuffer(url, label);
     if (parsed) {
       try {
@@ -366,7 +366,12 @@ async function resolveAssetForSheet(
         console.warn(`Upload Drive otomatis untuk ${label} gagal:`, err);
       }
     }
-    return '';
+    if (url.length <= 44000) {
+      return url;
+    }
+    throw new Error(
+      `Ukuran gambar ${label} terlalu besar (${url.length.toLocaleString('id-ID')} karakter, batas sel Google Sheets 45.000 karakter).`
+    );
   }
   return url;
 }
@@ -1693,6 +1698,105 @@ export async function saveTemplateConfigInSheet(
       lastSyncedAt: new Date().toISOString(),
     };
     await writeSpecificTabs(accessToken, spreadsheetId, nextDb, ['Template_Branding']);
+    return nextDb;
+  });
+}
+
+export async function saveSignatureSettingsInSheet(
+  accessToken: string,
+  spreadsheetId: string,
+  payload: {
+    templateConfig: BrandingTemplateConfig;
+    periods: AcademicPeriod[];
+    teachers: TeacherClass[];
+  }
+): Promise<MdaDatabase> {
+  return enqueueSheetOperation(spreadsheetId, async () => {
+    const currentDb = await readDatabaseFromSheet(accessToken, spreadsheetId);
+
+    const cleanedConfig: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
+      ...payload.templateConfig,
+      customLogoUrl: await resolveAssetForSheet(
+        accessToken,
+        payload.templateConfig.customLogoUrl,
+        'mda_custom_logo'
+      ),
+      coverPhotoUrl: await resolveAssetForSheet(
+        accessToken,
+        payload.templateConfig.coverPhotoUrl,
+        'mda_cover_photo'
+      ),
+      stempelUrl: await resolveAssetForSheet(
+        accessToken,
+        payload.templateConfig.stempelUrl || '',
+        'mda_stempel_resmi'
+      ),
+    };
+
+    const incomingPeriods = Array.isArray(payload.periods) ? payload.periods : [];
+    const cleanedIncomingPeriodMap = new Map<string, AcademicPeriod>();
+    for (const p of incomingPeriods) {
+      if (!p || !p.id) continue;
+      cleanedIncomingPeriodMap.set(p.id, {
+        ...p,
+        ttdKepalaUnitUrl: await resolveAssetForSheet(
+          accessToken,
+          p.ttdKepalaUnitUrl,
+          `ttd_kepala_${p.id}`
+        ),
+        ttdMudirUrl: await resolveAssetForSheet(
+          accessToken,
+          p.ttdMudirUrl,
+          `ttd_mudir_${p.id}`
+        ),
+      });
+    }
+
+    let nextPeriods = currentDb.periods.map((p) => cleanedIncomingPeriodMap.get(p.id) || p);
+    for (const [id, p] of cleanedIncomingPeriodMap.entries()) {
+      if (!currentDb.periods.some((old) => old.id === id)) {
+        nextPeriods.push(p);
+      }
+    }
+    const activeIncoming = Array.from(cleanedIncomingPeriodMap.values()).find((p) => p.isActive);
+    if (activeIncoming) {
+      nextPeriods = nextPeriods.map((p) => ({
+        ...p,
+        isActive: p.id === activeIncoming.id,
+      }));
+    }
+
+    const incomingTeachers = Array.isArray(payload.teachers) ? payload.teachers : [];
+    const cleanedTeacherMap = new Map<string, TeacherClass>();
+    for (const t of incomingTeachers) {
+      if (!t || !t.id) continue;
+      cleanedTeacherMap.set(t.id, {
+        ...t,
+        ttdUrl: await resolveAssetForSheet(accessToken, t.ttdUrl, `ttd_guru_${t.id}`),
+      });
+    }
+    const nextTeachers = currentDb.teachers.map((t) => cleanedTeacherMap.get(t.id) || t);
+    for (const [id, t] of cleanedTeacherMap.entries()) {
+      if (!currentDb.teachers.some((old) => old.id === id)) {
+        nextTeachers.push(t);
+      }
+    }
+
+    const nextDb: MdaDatabase = {
+      ...currentDb,
+      periods: nextPeriods,
+      teachers: nextTeachers,
+      templateConfig: cleanedConfig,
+      lastSyncedAt: new Date().toISOString(),
+    };
+
+    const tabsToWrite: MdaTabName[] = ['Template_Branding'];
+    if (cleanedIncomingPeriodMap.size > 0) tabsToWrite.push('Master_Akademik');
+    if (cleanedTeacherMap.size > 0) tabsToWrite.push('Guru_Kelas');
+
+    await writeSpecificTabs(accessToken, spreadsheetId, nextDb, tabsToWrite);
     return nextDb;
   });
 }

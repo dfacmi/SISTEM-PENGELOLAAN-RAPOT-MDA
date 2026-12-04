@@ -269,7 +269,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     if (!file) return;
     setUploadingTtd(target);
     try {
-      const processed = await processSignatureImageToDataUrl(file, 440);
+      const processed = await processSignatureImageToDataUrl(file, 280);
       const fileToUpload = processed.croppedFile || file;
       let url = await onUploadPhotoToDrive(fileToUpload);
       if (!url) {
@@ -300,7 +300,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     if (!rawUrl) return;
     setUploadingTtd(target);
     try {
-      const trimmed = await trimSignatureSourceToDataUrl(rawUrl, 440);
+      const trimmed = await trimSignatureSourceToDataUrl(rawUrl, 280);
       let url = trimmed.croppedFile ? await onUploadPhotoToDrive(trimmed.croppedFile) : null;
       if (!url) {
         url = trimmed.dataUrl;

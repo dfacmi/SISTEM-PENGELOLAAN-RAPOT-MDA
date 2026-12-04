@@ -245,6 +245,29 @@ export async function readDatabaseFromAppsScript(
     : new Error('Gagal membaca data dari Google Apps Script.');
 }
 
+function assertSheetsSafeImageString(value: unknown, label: string, maxChars = 45000) {
+  if (typeof value === 'string' && value.length > maxChars) {
+    throw new Error(
+      `Ukuran data ${label} (${value.length.toLocaleString('id-ID')} karakter) melebihi batas sel Google Sheets (${maxChars.toLocaleString('id-ID')} karakter). Unggah ulang gambar atau gunakan format yang lebih ringkas.`
+    );
+  }
+}
+
+function validateDatabaseCellSizes(db: MdaDatabase) {
+  for (const p of db.periods || []) {
+    assertSheetsSafeImageString(p.ttdKepalaUnitUrl, `TTD Kepala Unit (${p.semester} ${p.tahunAkademik})`);
+    assertSheetsSafeImageString(p.ttdMudirUrl, `TTD Mudir (${p.semester} ${p.tahunAkademik})`);
+  }
+  for (const t of db.teachers || []) {
+    assertSheetsSafeImageString(t.ttdUrl, `TTD Guru/Wali (${t.nama})`);
+  }
+  if (db.templateConfig) {
+    assertSheetsSafeImageString(db.templateConfig.stempelUrl, 'Stempel Lembaga');
+    assertSheetsSafeImageString(db.templateConfig.customLogoUrl, 'Logo Kustom');
+    assertSheetsSafeImageString(db.templateConfig.coverPhotoUrl, 'Foto Cover');
+  }
+}
+
 export async function saveAllToAppsScript(
   apiUrl: string,
   secret: string,
@@ -252,6 +275,7 @@ export async function saveAllToAppsScript(
 ): Promise<{ updatedAt: string }> {
   const targetUrl = assertValidAppsScriptUrl(apiUrl);
   const effectiveSecret = (secret || DEFAULT_APPS_SCRIPT_SECRET).trim();
+  validateDatabaseCellSizes(db);
 
   const body = JSON.stringify({
     secret: effectiveSecret,
@@ -272,30 +296,44 @@ export async function saveAllToAppsScript(
     },
   });
 
-  const res = await fetch(targetUrl, {
-    method: 'POST',
-    redirect: 'follow',
-    cache: 'no-store',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
-    body,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 28000);
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body,
+    });
 
-  const text = await res.text();
-  const parsed = parseAppsScriptJsonResponse(text, res.status);
+    const text = await res.text();
+    const parsed = parseAppsScriptJsonResponse(text, res.status);
 
-  if (!res.ok || parsed?.status === 'error') {
-    throw new Error(
-      parsed?.message ||
-        parsed?.error ||
-        `Gagal menyimpan data ke Google Apps Script (HTTP ${res.status}).`
-    );
+    if (!res.ok || parsed?.status === 'error') {
+      throw new Error(
+        parsed?.message ||
+          parsed?.error ||
+          `Gagal menyimpan data ke Google Apps Script (HTTP ${res.status}).`
+      );
+    }
+
+    return {
+      updatedAt: parsed?.updatedAt || new Date().toISOString(),
+    };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error(
+        'Waktu penyimpanan ke Google Apps Script habis (timeout > 28 detik). Coba tekan Simpan ulang.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-
-  return {
-    updatedAt: parsed?.updatedAt || new Date().toISOString(),
-  };
 }
 
 export async function upsertReportInAppsScript(
@@ -711,6 +749,8 @@ export async function saveTemplateConfigInAppsScript(
   return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
     const currentDb = await readDatabaseFromAppsScript(apiUrl);
     const normalizedConfig: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
       ...config,
       internProgramConfig: normalizeInternProgram(
         config.internProgramConfig,
@@ -722,6 +762,72 @@ export async function saveTemplateConfigInAppsScript(
       templateConfig: normalizedConfig,
       lastSyncedAt: new Date().toISOString(),
     };
+    const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
+    nextDb.lastSyncedAt = saved.updatedAt;
+    return nextDb;
+  });
+}
+
+export async function saveSignatureSettingsInAppsScript(
+  apiUrl: string,
+  secret: string,
+  payload: {
+    templateConfig: BrandingTemplateConfig;
+    periods: AcademicPeriod[];
+    teachers: TeacherClass[];
+  }
+): Promise<MdaDatabase> {
+  return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
+    const currentDb = await readDatabaseFromAppsScript(apiUrl);
+
+    const incomingPeriods = Array.isArray(payload.periods) ? payload.periods : [];
+    const incomingPeriodMap = new Map(
+      incomingPeriods.filter((p) => p && p.id).map((p) => [p.id, p])
+    );
+    let nextPeriods = currentDb.periods.map((p) => incomingPeriodMap.get(p.id) || p);
+    for (const p of incomingPeriods) {
+      if (p && p.id && !currentDb.periods.some((old) => old.id === p.id)) {
+        nextPeriods.push(p);
+      }
+    }
+    const activeIncoming = incomingPeriods.find((p) => p && p.isActive);
+    if (activeIncoming) {
+      nextPeriods = nextPeriods.map((p) => ({
+        ...p,
+        isActive: p.id === activeIncoming.id,
+      }));
+    }
+
+    const incomingTeachers = Array.isArray(payload.teachers) ? payload.teachers : [];
+    const incomingTeacherMap = new Map(
+      incomingTeachers.filter((t) => t && t.id).map((t) => [t.id, t])
+    );
+    const nextTeachers = currentDb.teachers.map((t) => incomingTeacherMap.get(t.id) || t);
+    for (const t of incomingTeachers) {
+      if (t && t.id && !currentDb.teachers.some((old) => old.id === t.id)) {
+        nextTeachers.push(t);
+      }
+    }
+
+    const normalizedConfig: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
+      ...payload.templateConfig,
+      internProgramConfig: normalizeInternProgram(
+        payload.templateConfig?.internProgramConfig ||
+          currentDb.templateConfig?.internProgramConfig,
+        DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+      ),
+    };
+
+    const nextDb: MdaDatabase = {
+      ...currentDb,
+      periods: nextPeriods,
+      teachers: nextTeachers,
+      templateConfig: normalizedConfig,
+      lastSyncedAt: new Date().toISOString(),
+    };
+
     const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
     nextDb.lastSyncedAt = saved.updatedAt;
     return nextDb;
@@ -961,31 +1067,45 @@ async function postToAppsScript(
 ): Promise<{ updatedAt: string; parsed: any }> {
   const targetUrl = assertValidAppsScriptUrl(apiUrl);
   const effectiveSecret = (secret || DEFAULT_APPS_SCRIPT_SECRET).trim();
-  const res = await fetch(targetUrl, {
-    method: 'POST',
-    redirect: 'follow',
-    cache: 'no-store',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
-    body: JSON.stringify({
-      secret: effectiveSecret,
-      ...bodyPayload,
-    }),
-  });
-  const text = await res.text();
-  const parsed = parseAppsScriptJsonResponse(text, res.status);
-  if (!res.ok || parsed?.status === 'error') {
-    throw new Error(
-      parsed?.message ||
-        parsed?.error ||
-        `Gagal mengirim aksi ke Google Apps Script (HTTP ${res.status}).`
-    );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 28000);
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        secret: effectiveSecret,
+        ...bodyPayload,
+      }),
+    });
+    const text = await res.text();
+    const parsed = parseAppsScriptJsonResponse(text, res.status);
+    if (!res.ok || parsed?.status === 'error') {
+      throw new Error(
+        parsed?.message ||
+          parsed?.error ||
+          `Gagal mengirim aksi ke Google Apps Script (HTTP ${res.status}).`
+      );
+    }
+    return {
+      updatedAt: parsed?.updatedAt || new Date().toISOString(),
+      parsed,
+    };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error(
+        'Waktu koneksi ke Google Apps Script habis (timeout > 28 detik).'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return {
-    updatedAt: parsed?.updatedAt || new Date().toISOString(),
-    parsed,
-  };
 }
 
 export async function saveSectionInAppsScript(

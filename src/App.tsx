@@ -80,6 +80,7 @@ import {
   saveInternTrackerConfigOnServer,
   saveReportOnServer,
   saveReportsBatchOnServer,
+  saveSignatureSettingsOnServer,
   saveTemplateOnServer,
   seedDefaultCbtExamsOnServer,
   ServerHealthStatus,
@@ -95,6 +96,10 @@ import {
   upsertTeacherOnServer,
 } from './services/backendApi';
 import { extractSpreadsheetId } from './services/sheetsDb';
+import {
+  compactSignatureAssetDataUrl,
+  shrinkImageDataUrlWebp,
+} from './utils/imageHelper';
 import {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -243,6 +248,7 @@ export default function App() {
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [dbLoadError, setDbLoadError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncIndicatorState>('idle');
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -294,10 +300,21 @@ export default function App() {
 
   const showToast = useCallback((type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
+    if (type === 'err') {
+      setLastSyncError(text);
+    } else {
+      setLastSyncError(null);
+    }
     setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
-    }, 5000);
+    }, 6500);
   }, []);
+
+  useEffect(() => {
+    if (syncState === 'saved' || syncState === 'idle') {
+      setLastSyncError(null);
+    }
+  }, [syncState]);
 
   // Track online/offline browser state accurately
   useEffect(() => {
@@ -1441,17 +1458,38 @@ export default function App() {
         setIsSyncing(true);
         setSyncState('saving');
         try {
+          const compactedTemplate: BrandingTemplateConfig = {
+            ...templateConfig,
+            stempelUrl: await compactSignatureAssetDataUrl(
+              templateConfig.stempelUrl,
+              'stamp',
+              12000
+            ),
+            customLogoUrl: await shrinkImageDataUrlWebp(
+              templateConfig.customLogoUrl || '',
+              28000,
+              420
+            ),
+            coverPhotoUrl: await shrinkImageDataUrlWebp(
+              templateConfig.coverPhotoUrl || '',
+              30000,
+              720
+            ),
+          };
           const res = await saveTemplateOnServer({
-            templateConfig,
+            templateConfig: compactedTemplate,
             spreadsheetId: db.spreadsheetId || preferredSheetId,
           });
           applyServerDatabase(res.data);
-          setPublicTemplateConfig(templateConfig);
+          setPublicTemplateConfig(res.data.templateConfig || compactedTemplate);
           setSyncState('saved');
+          setLastSyncError(null);
           showToast('ok', 'Template & branding berhasil disimpan ke Google Sheets.');
         } catch (err: any) {
+          const errMsg = err?.message || 'Gagal menyimpan template ke Google Sheets.';
           setSyncState('error');
-          showToast('err', err.message || 'Gagal menyimpan template.');
+          setLastSyncError(errMsg);
+          showToast('err', errMsg);
         } finally {
           setIsSyncing(false);
         }
@@ -1479,60 +1517,94 @@ export default function App() {
       return;
     }
 
-    const changedPeriods = nextPeriods.filter((n) => {
-      const prev = db.periods.find((old) => old.id === n.id);
-      return !prev || JSON.stringify(prev) !== JSON.stringify(n);
-    });
-    const changedTeachers = nextTeachers.filter((n) => {
-      const prev = db.teachers.find((old) => old.id === n.id);
-      return !prev || JSON.stringify(prev) !== JSON.stringify(n);
-    });
-    const templateChanged =
-      JSON.stringify(templateConfig) !== JSON.stringify(db.templateConfig);
-
-    if (
-      changedPeriods.length === 0 &&
-      changedTeachers.length === 0 &&
-      !templateChanged
-    ) {
-      showToast('ok', 'Pengaturan TTD & stempel sudah mutakhir.');
-      return;
-    }
-
     if (!ensureOnlineForWrite()) return;
     setIsSyncing(true);
     setSyncState('saving');
+    setLastSyncError(null);
+
     try {
+      // Auto-compact any oversized/legacy signature, stamp, logo, or cover DataURLs to ultra-light transparent WebP <= 12k chars
+      const compactedTemplate: BrandingTemplateConfig = {
+        ...templateConfig,
+        stempelUrl: await compactSignatureAssetDataUrl(
+          templateConfig.stempelUrl,
+          'stamp',
+          12000
+        ),
+        customLogoUrl: await shrinkImageDataUrlWebp(
+          templateConfig.customLogoUrl || '',
+          28000,
+          420
+        ),
+        coverPhotoUrl: await shrinkImageDataUrlWebp(
+          templateConfig.coverPhotoUrl || '',
+          30000,
+          720
+        ),
+      };
+
+      const compactedPeriods: AcademicPeriod[] = await Promise.all(
+        nextPeriods.map(async (p) => ({
+          ...p,
+          ttdMudirUrl: await compactSignatureAssetDataUrl(p.ttdMudirUrl, 'signature', 12000),
+          ttdKepalaUnitUrl: await compactSignatureAssetDataUrl(
+            p.ttdKepalaUnitUrl,
+            'signature',
+            12000
+          ),
+        }))
+      );
+
+      const compactedTeachers: TeacherClass[] = await Promise.all(
+        nextTeachers.map(async (t) => ({
+          ...t,
+          ttdUrl: await compactSignatureAssetDataUrl(t.ttdUrl, 'signature', 12000),
+        }))
+      );
+
+      const changedPeriods = compactedPeriods.filter((n) => {
+        const prev = db.periods.find((old) => old.id === n.id);
+        return !prev || JSON.stringify(prev) !== JSON.stringify(n);
+      });
+      const changedTeachers = compactedTeachers.filter((n) => {
+        const prev = db.teachers.find((old) => old.id === n.id);
+        return !prev || JSON.stringify(prev) !== JSON.stringify(n);
+      });
+      const templateChanged =
+        JSON.stringify(compactedTemplate) !== JSON.stringify(db.templateConfig);
+
+      if (
+        changedPeriods.length === 0 &&
+        changedTeachers.length === 0 &&
+        !templateChanged
+      ) {
+        setSyncState('saved');
+        showToast('ok', 'Pengaturan TTD & stempel sudah mutakhir.');
+        return;
+      }
+
       const sheetId = db.spreadsheetId || preferredSheetId;
-      let latestDb = db;
-      for (const p of changedPeriods) {
-        const res = await upsertPeriodOnServer({
-          period: p,
-          spreadsheetId: sheetId,
-        });
-        latestDb = res.data;
-      }
-      for (const t of changedTeachers) {
-        const res = await upsertTeacherOnServer({
-          teacher: t,
-          spreadsheetId: sheetId,
-        });
-        latestDb = res.data;
-      }
-      if (templateChanged) {
-        const res = await saveTemplateOnServer({
-          templateConfig,
-          spreadsheetId: sheetId,
-        });
-        latestDb = res.data;
-        setPublicTemplateConfig(templateConfig);
-      }
-      applyServerDatabase(latestDb);
+      const res = await saveSignatureSettingsOnServer({
+        templateConfig: compactedTemplate,
+        periods: changedPeriods,
+        teachers: changedTeachers,
+        spreadsheetId: sheetId,
+      });
+
+      applyServerDatabase(res.data);
+      setPublicTemplateConfig(res.data.templateConfig || compactedTemplate);
       setSyncState('saved');
-      showToast('ok', 'Tanda tangan, stempel & skala e-Rapor berhasil disimpan ke Google Sheets.');
+      setLastSyncError(null);
+      showToast(
+        'ok',
+        'Tanda tangan, stempel & skala e-Rapor berhasil tersinkron ke Google Sheets.'
+      );
     } catch (err: any) {
+      const errMsg =
+        err?.message || 'Gagal menyimpan tanda tangan & stempel ke Google Sheets.';
       setSyncState('error');
-      showToast('err', err.message || 'Gagal menyimpan tanda tangan & stempel.');
+      setLastSyncError(errMsg);
+      showToast('err', errMsg);
     } finally {
       setIsSyncing(false);
     }
@@ -3024,14 +3096,18 @@ export default function App() {
                 type="button"
                 onClick={() => void refreshFromServer(false)}
                 disabled={isSyncing}
-                title="Klik untuk memuat ulang data terbaru dari Google Sheets"
+                title={
+                  syncState === 'error' && lastSyncError
+                    ? `Gagal Sinkron: ${lastSyncError} — Klik untuk memuat ulang data Google Sheets`
+                    : 'Klik untuk memuat ulang data terbaru dari Google Sheets'
+                }
                 className={`hidden lg:inline-flex min-h-[42px] items-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
                   !isOnline || syncState === 'offline'
                     ? 'bg-rose-50 border-rose-200 text-rose-700'
                     : syncState === 'loading' || syncState === 'saving' || isSyncing
                       ? 'bg-amber-50 border-amber-200 text-amber-800'
                       : syncState === 'error'
-                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
                         : 'bg-[#E8FAF3] border-emerald-200 text-emerald-800 hover:bg-emerald-100'
                 }`}
               >
@@ -3235,6 +3311,39 @@ export default function App() {
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Persistent Sync Error Detail Banner when Gagal Sinkron stays active */}
+        {!previewSampleMode && syncState === 'error' && lastSyncError && !toast && (
+          <div className="px-4 sm:px-6 pt-3">
+            <div className="px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-900 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <div className="min-w-0 break-words leading-relaxed">
+                  <span className="font-bold">Gagal Sinkron Google Sheets: </span>
+                  <span>{lastSyncError}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void refreshFromServer(false)}
+                  disabled={isSyncing}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                >
+                  Muat Ulang Sheets
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLastSyncError(null)}
+                  className="p-1 text-rose-500 hover:text-rose-800"
+                  aria-label="Tutup keterangan gagal sinkron"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -3734,6 +3843,9 @@ export default function App() {
               config={tpl}
               periods={db.periods}
               teachers={db.teachers}
+              defaultYear={selectedYear}
+              defaultSemester={selectedSemester}
+              syncError={syncState === 'error' ? lastSyncError : null}
               isGoogleConnected={
                 Boolean(
                   serverHealth?.serviceAccountConfigured ||

@@ -127,10 +127,16 @@ function parseAppsScriptJsonResponse(rawText: string, httpStatus: number): any {
   }
   if (trimmed.startsWith('<')) {
     throw new Error(
-      'Google Apps Script mengembalikan HTML (bukan JSON). Pastikan Web App di-deploy dengan akses "Anyone".'
+      'Google Apps Script mengembalikan halaman HTML (bukan JSON). Pastikan Web App di-deploy dengan akses "Anyone".'
     );
   }
-  return JSON.parse(trimmed);
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    throw new Error(
+      `Respons Google Apps Script tidak valid (HTTP ${httpStatus}): ${trimmed.slice(0, 140)}`
+    );
+  }
 }
 
 function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): MdaDatabase {
@@ -219,27 +225,41 @@ async function postAppsScriptDirect(
   overrideUrl?: string
 ): Promise<{ updatedAt: string; parsed: any }> {
   const targetUrl = (overrideUrl || getDirectAppsScriptUrl()).trim();
-  const res = await fetch(targetUrl, {
-    method: 'POST',
-    redirect: 'follow',
-    cache: 'no-store',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
-    body: JSON.stringify({
-      secret: CLIENT_APPS_SCRIPT_SECRET,
-      ...bodyPayload,
-    }),
-  });
-  const text = await res.text();
-  const parsed = parseAppsScriptJsonResponse(text, res.status);
-  if (!res.ok || parsed?.status === 'error') {
-    throw new Error(parsed?.message || parsed?.error || `HTTP ${res.status}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        secret: CLIENT_APPS_SCRIPT_SECRET,
+        ...bodyPayload,
+      }),
+    });
+    const text = await res.text();
+    const parsed = parseAppsScriptJsonResponse(text, res.status);
+    if (!res.ok || parsed?.status === 'error') {
+      throw new Error(parsed?.message || parsed?.error || `HTTP ${res.status}`);
+    }
+    return {
+      updatedAt: parsed?.updatedAt || new Date().toISOString(),
+      parsed,
+    };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error(
+        'Waktu koneksi ke Google Apps Script habis (timeout > 30 detik). Pastikan jaringan stabil lalu simpan ulang.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return {
-    updatedAt: parsed?.updatedAt || new Date().toISOString(),
-    parsed,
-  };
 }
 
 async function saveSectionDirect(section: string, payload: unknown): Promise<{ updatedAt: string }> {
@@ -251,7 +271,30 @@ async function saveSectionDirect(section: string, payload: unknown): Promise<{ u
   return { updatedAt: res.updatedAt };
 }
 
+function validateDirectDbCellSizes(db: MdaDatabase) {
+  const check = (val: unknown, label: string) => {
+    if (typeof val === 'string' && val.length > 45000) {
+      throw new Error(
+        `Ukuran gambar ${label} (${val.length.toLocaleString('id-ID')} karakter) melebihi batas sel Google Sheets (45.000 karakter).`
+      );
+    }
+  };
+  for (const p of db.periods || []) {
+    check(p.ttdKepalaUnitUrl, `TTD Kepala Unit (${p.semester})`);
+    check(p.ttdMudirUrl, `TTD Mudir (${p.semester})`);
+  }
+  for (const t of db.teachers || []) {
+    check(t.ttdUrl, `TTD Wali Kelas (${t.nama})`);
+  }
+  if (db.templateConfig) {
+    check(db.templateConfig.stempelUrl, 'Stempel Lembaga');
+    check(db.templateConfig.customLogoUrl, 'Logo Lembaga');
+    check(db.templateConfig.coverPhotoUrl, 'Foto Cover');
+  }
+}
+
 async function saveAllDirect(db: MdaDatabase): Promise<{ updatedAt: string }> {
+  validateDirectDbCellSizes(db);
   const res = await postAppsScriptDirect({
     action: 'saveAll',
     payload: {
@@ -981,10 +1024,72 @@ export async function executeDirectAppsScriptFallback<T>(
     const currentDb = await readDbDirect();
     const nextDb = {
       ...currentDb,
-      templateConfig: body.templateConfig as BrandingTemplateConfig,
+      templateConfig: {
+        ...DEFAULT_TEMPLATE_CONFIG,
+        ...(currentDb.templateConfig || {}),
+        ...(body.templateConfig as BrandingTemplateConfig),
+      },
       lastSyncedAt: new Date().toISOString(),
     };
-    await saveAllDirect(nextDb);
+    const saved = await saveAllDirect(nextDb);
+    nextDb.lastSyncedAt = saved.updatedAt;
+    return { data: scopeDbForUser(nextDb, session) } as T;
+  }
+
+  if (pathname === '/api/template/signatures/save') {
+    if (session.role !== 'admin') throw makeDirectError('Akses ditolak.', 403);
+    const currentDb = await readDbDirect();
+    const incomingPeriods = Array.isArray(body.periods) ? (body.periods as AcademicPeriod[]) : [];
+    const incomingPeriodMap = new Map(
+      incomingPeriods.filter((p) => p && p.id).map((p) => [p.id, p])
+    );
+    let nextPeriods = currentDb.periods.map((p) => incomingPeriodMap.get(p.id) || p);
+    for (const p of incomingPeriods) {
+      if (p && p.id && !currentDb.periods.some((old) => old.id === p.id)) {
+        nextPeriods.push(p);
+      }
+    }
+    const activeIncoming = incomingPeriods.find((p) => p && p.isActive);
+    if (activeIncoming) {
+      nextPeriods = nextPeriods.map((p) => ({
+        ...p,
+        isActive: p.id === activeIncoming.id,
+      }));
+    }
+
+    const incomingTeachers = Array.isArray(body.teachers)
+      ? (body.teachers as TeacherClass[])
+      : [];
+    const incomingTeacherMap = new Map(
+      incomingTeachers.filter((t) => t && t.id).map((t) => [t.id, t])
+    );
+    const nextTeachers = currentDb.teachers.map((t) => incomingTeacherMap.get(t.id) || t);
+    for (const t of incomingTeachers) {
+      if (t && t.id && !currentDb.teachers.some((old) => old.id === t.id)) {
+        nextTeachers.push(t);
+      }
+    }
+
+    const nextTpl: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
+      ...((body.templateConfig || {}) as BrandingTemplateConfig),
+      internProgramConfig: normalizeInternProgram(
+        body.templateConfig?.internProgramConfig ||
+          currentDb.templateConfig?.internProgramConfig,
+        DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+      ),
+    };
+
+    const nextDb = {
+      ...currentDb,
+      periods: nextPeriods,
+      teachers: nextTeachers,
+      templateConfig: nextTpl,
+      lastSyncedAt: new Date().toISOString(),
+    };
+    const saved = await saveAllDirect(nextDb);
+    nextDb.lastSyncedAt = saved.updatedAt;
     return { data: scopeDbForUser(nextDb, session) } as T;
   }
 
