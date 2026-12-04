@@ -40,6 +40,7 @@ import {
   normalizeInternGroupKey,
   normalizeInternProgram,
 } from '../utils/internship';
+import { normalizeAcademicPeriods } from '../utils/officials';
 import { safeLocalStorage, safeSessionStorage } from '../utils/safeStorage';
 
 export const CLIENT_DEFAULT_APPS_SCRIPT_URL =
@@ -184,7 +185,7 @@ function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): M
   const extracted = extractConfigCarriersFromProfiles(rawProfiles, baseTpl);
 
   return {
-    periods: Array.isArray(d.periods) ? d.periods : [],
+    periods: normalizeAcademicPeriods(Array.isArray(d.periods) ? d.periods : []),
     teachers: Array.isArray(d.teachers) ? d.teachers : [],
     students: Array.isArray(d.students) ? d.students : [],
     reports: Array.isArray(d.reports) ? d.reports : [],
@@ -1083,7 +1084,7 @@ export async function executeDirectAppsScriptFallback<T>(
 
     const nextDb = {
       ...currentDb,
-      periods: nextPeriods,
+      periods: normalizeAcademicPeriods(nextPeriods),
       teachers: nextTeachers,
       templateConfig: nextTpl,
       lastSyncedAt: new Date().toISOString(),

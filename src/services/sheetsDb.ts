@@ -14,6 +14,7 @@ import {
 import { generateSmartAccessPin } from '../utils/grading';
 import { shrinkDataUrlForSheet } from '../utils/imageHelper';
 import { normalizeInternProgram } from '../utils/internship';
+import { resolveKepalaUnitName, resolveMudirName } from '../utils/officials';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
@@ -717,8 +718,8 @@ export async function loadDatabaseFromSheet(
       kkmDiniyah: Number(r[4] || 60),
       kkmTahfidz: Number(r[5] || 70),
       kkmDigital: Number(r[6] || 70),
-      kepalaUnitMda: String(r[7] || 'Ustadz Azmuhu Syahid, S. Pd'),
-      mudirPesantren: String(r[8] || 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd'),
+      kepalaUnitMda: resolveKepalaUnitName(String(r[7] || '')),
+      mudirPesantren: resolveMudirName(String(r[8] || '')),
       isActive: String(r[9]).toUpperCase() === 'YA',
       ttdKepalaUnitUrl: String(r[10] || ''),
       ttdMudirUrl: String(r[11] || ''),

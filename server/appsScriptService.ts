@@ -19,6 +19,7 @@ import {
   isSystemConfigCarrierProfile,
   normalizeInternProgram,
 } from '../src/utils/internship.ts';
+import { normalizeAcademicPeriods } from '../src/utils/officials.ts';
 import type {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -170,7 +171,7 @@ function normalizeDatabasePayload(
   }
 
   return {
-    periods: Array.isArray(d.periods) ? d.periods : [],
+    periods: normalizeAcademicPeriods(Array.isArray(d.periods) ? d.periods : []),
     teachers: Array.isArray(d.teachers) ? d.teachers : [],
     students: Array.isArray(d.students) ? d.students : [],
     reports: Array.isArray(d.reports) ? d.reports : [],
@@ -822,7 +823,7 @@ export async function saveSignatureSettingsInAppsScript(
 
     const nextDb: MdaDatabase = {
       ...currentDb,
-      periods: nextPeriods,
+      periods: normalizeAcademicPeriods(nextPeriods),
       teachers: nextTeachers,
       templateConfig: normalizedConfig,
       lastSyncedAt: new Date().toISOString(),

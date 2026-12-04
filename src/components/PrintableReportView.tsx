@@ -25,6 +25,7 @@ import {
   resolveTanggalRapor,
 } from '../utils/grading';
 import { normalizeDisplayImageUrl } from '../utils/imageHelper';
+import { resolveKepalaUnitName, resolveMudirName } from '../utils/officials';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
 import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { MdaLogo, PortfolioArtwork, StudentAvatar } from './MdaLogo';
@@ -1656,7 +1657,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                               />
                             )}
                           </div>
-                          <div>({period?.kepalaUnitMda || 'Ustadz Azmuhu Syahid, S. Pd'})</div>
+                          <div>({resolveKepalaUnitName(period?.kepalaUnitMda)})</div>
                         </td>
                         <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
                           <div
@@ -1714,7 +1715,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                             )}
                           </div>
                           <div>
-                            ({period?.mudirPesantren || 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd'})
+                            ({resolveMudirName(period?.mudirPesantren)})
                           </div>
                         </td>
                       </tr>

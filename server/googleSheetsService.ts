@@ -4,6 +4,11 @@ import {
   DEFAULT_INTERN_TRACKER_ITEMS,
 } from '../src/data/seedData.ts';
 import { normalizeInternProgram } from '../src/utils/internship.ts';
+import {
+  normalizeAcademicPeriods,
+  resolveKepalaUnitName,
+  resolveMudirName,
+} from '../src/utils/officials.ts';
 import type {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -837,8 +842,8 @@ export async function readDatabaseFromSheet(
       kkmDiniyah: Number(r[4] || 60),
       kkmTahfidz: Number(r[5] || 70),
       kkmDigital: Number(r[6] || 70),
-      kepalaUnitMda: String(r[7] || ''),
-      mudirPesantren: String(r[8] || ''),
+      kepalaUnitMda: resolveKepalaUnitName(String(r[7] || '')),
+      mudirPesantren: resolveMudirName(String(r[8] || '')),
       isActive: String(r[9] || '').toUpperCase() === 'YA',
       ttdKepalaUnitUrl: String(r[10] || ''),
       ttdMudirUrl: String(r[11] || ''),
@@ -1786,14 +1791,13 @@ export async function saveSignatureSettingsInSheet(
 
     const nextDb: MdaDatabase = {
       ...currentDb,
-      periods: nextPeriods,
+      periods: normalizeAcademicPeriods(nextPeriods),
       teachers: nextTeachers,
       templateConfig: cleanedConfig,
       lastSyncedAt: new Date().toISOString(),
     };
 
-    const tabsToWrite: MdaTabName[] = ['Template_Branding'];
-    if (cleanedIncomingPeriodMap.size > 0) tabsToWrite.push('Master_Akademik');
+    const tabsToWrite: MdaTabName[] = ['Template_Branding', 'Master_Akademik'];
     if (cleanedTeacherMap.size > 0) tabsToWrite.push('Guru_Kelas');
 
     await writeSpecificTabs(accessToken, spreadsheetId, nextDb, tabsToWrite);

@@ -23,6 +23,13 @@ import {
   processSignatureImageToDataUrl,
   processStampImageToDataUrl,
 } from '../utils/imageHelper';
+import {
+  DEFAULT_KEPALA_UNIT_NAME,
+  DEFAULT_MUDIR_NAME,
+  normalizeAcademicPeriods,
+  resolveKepalaUnitName,
+  resolveMudirName,
+} from '../utils/officials';
 import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { MdaLogo } from './MdaLogo';
 
@@ -90,7 +97,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
     yr: string,
     sem: 'Gasal' | 'Genap'
   ): AcademicPeriod[] => {
-    if (incoming.length > 0) return incoming;
+    if (incoming.length > 0) return normalizeAcademicPeriods(incoming);
     return [
       {
         id: `per-${yr.replace(/[^0-9]/g, '') || '2026'}-${sem.toLowerCase()}`,
@@ -100,8 +107,8 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
         kkmDiniyah: 60,
         kkmTahfidz: 70,
         kkmDigital: 70,
-        kepalaUnitMda: 'Ust. Abdullah',
-        mudirPesantren: 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd',
+        kepalaUnitMda: DEFAULT_KEPALA_UNIT_NAME,
+        mudirPesantren: DEFAULT_MUDIR_NAME,
         isActive: true,
         ttdKepalaUnitUrl: '',
         ttdMudirUrl: '',
@@ -294,6 +301,47 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
+  const updateActivePeriodField = (patch: Partial<AcademicPeriod>) => {
+    if (!activePeriod) return;
+    setDraftPeriods((prev) =>
+      prev.map((p) => (p.id === activePeriod.id ? { ...p, ...patch } : p))
+    );
+  };
+
+  const findMatchingTeacherId = (currentName?: string | null) => {
+    const clean = (currentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!clean) return '';
+    return (
+      draftTeachers.find(
+        (t) => t.nama.replace(/\s+/g, ' ').trim().toLowerCase() === clean
+      )?.id || ''
+    );
+  };
+
+  const handleSelectOfficialFromMaster = (
+    role: 'kepala' | 'mudir',
+    teacherId: string
+  ) => {
+    if (!teacherId || !activePeriod) return;
+    const teacher = draftTeachers.find((t) => t.id === teacherId);
+    if (!teacher) return;
+    if (role === 'kepala') {
+      updateActivePeriodField({
+        kepalaUnitMda: teacher.nama,
+        ...(!activePeriod.ttdKepalaUnitUrl && teacher.ttdUrl
+          ? { ttdKepalaUnitUrl: teacher.ttdUrl }
+          : {}),
+      });
+    } else {
+      updateActivePeriodField({
+        mudirPesantren: teacher.nama,
+        ...(!activePeriod.ttdMudirUrl && teacher.ttdUrl
+          ? { ttdMudirUrl: teacher.ttdUrl }
+          : {}),
+      });
+    }
+  };
+
   return (
     <div className="space-y-6 min-w-0 max-w-full">
       {/* Header & Save Actions */}
@@ -318,7 +366,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
             disabled={isBusy}
             onClick={() => {
               setDraft({ ...DEFAULT_TEMPLATE_CONFIG });
-              setDraftPeriods(periods);
+              setDraftPeriods(buildFallbackPeriods(periods, defaultYear, defaultSemester));
               setDraftTeachers(teachers);
             }}
             className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-semibold disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -791,6 +839,76 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
               />
             </div>
           </div>
+
+          {/* Pejabat Pengesahan Rapor Resmi */}
+          {activePeriod && (
+            <div className="pt-5 border-t border-slate-100 space-y-4">
+              <div>
+                <h4 className="font-display font-bold text-slate-900 text-sm">
+                  Pejabat Pengesahan Rapor Resmi ({activePeriod.semester} {activePeriod.tahunAkademik})
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih dari Data Master Guru atau ketik manual nama beserta gelar pejabat untuk e-Rapor Web, PDF Rapor, dan LPJ Magang.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-800">
+                    Kepala Unit MDA
+                  </label>
+                  <select
+                    value={findMatchingTeacherId(activePeriod.kepalaUnitMda)}
+                    onChange={(e) => handleSelectOfficialFromMaster('kepala', e.target.value)}
+                    className="w-full h-10 px-3 py-1.5 text-sm font-medium text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="">-- Pilih dari Data Master Guru --</option>
+                    {draftTeachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nama} — {t.kelasDiampu || t.jabatan}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={activePeriod.kepalaUnitMda ?? DEFAULT_KEPALA_UNIT_NAME}
+                    onChange={(e) =>
+                      updateActivePeriodField({ kepalaUnitMda: e.target.value })
+                    }
+                    placeholder={DEFAULT_KEPALA_UNIT_NAME}
+                    className="w-full h-11 px-3.5 py-2 text-base sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-800">
+                    Mudir / Kepala Pesantren
+                  </label>
+                  <select
+                    value={findMatchingTeacherId(activePeriod.mudirPesantren)}
+                    onChange={(e) => handleSelectOfficialFromMaster('mudir', e.target.value)}
+                    className="w-full h-10 px-3 py-1.5 text-sm font-medium text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="">-- Pilih dari Data Master Guru --</option>
+                    {draftTeachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nama} — {t.kelasDiampu || t.jabatan}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={activePeriod.mudirPesantren ?? DEFAULT_MUDIR_NAME}
+                    onChange={(e) =>
+                      updateActivePeriodField({ mudirPesantren: e.target.value })
+                    }
+                    placeholder={DEFAULT_MUDIR_NAME}
+                    className="w-full h-11 px-3.5 py-2 text-base sm:text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1137,7 +1255,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                               )}
                             </div>
                             <div className="text-xs font-bold text-slate-900">
-                              ( {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'} )
+                              ( {resolveKepalaUnitName(activePeriod?.kepalaUnitMda)} )
                             </div>
                           </td>
 
@@ -1208,7 +1326,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                               )}
                             </div>
                             <div className="text-xs font-bold text-slate-900">
-                              ( {activePeriod?.mudirPesantren || 'Mudir Pesantren'} )
+                              ( {resolveMudirName(activePeriod?.mudirPesantren)} )
                             </div>
                           </td>
                         </tr>
@@ -1224,12 +1342,50 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
             {/* Card 1: Mudir / Kepala Pesantren */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
-              <div>
-                <div className="text-xs font-bold text-emerald-700">
-                  Mudir / Kepala Pesantren
+              <div className="space-y-2.5">
+                <div>
+                  <div className="text-xs font-bold text-emerald-700">
+                    Mudir / Kepala Pesantren
+                  </div>
+                  <div className="font-display font-bold text-sm sm:text-base text-slate-900 mt-0.5 truncate">
+                    {resolveMudirName(activePeriod?.mudirPesantren)}
+                  </div>
                 </div>
-                <div className="font-display font-bold text-sm sm:text-base text-slate-900 mt-0.5 truncate">
-                  {activePeriod?.mudirPesantren || 'Mudir Pesantren'}
+
+                <div className="space-y-2 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Pilih dari Data Master Guru
+                    </label>
+                    <select
+                      value={findMatchingTeacherId(activePeriod?.mudirPesantren)}
+                      disabled={!activePeriod}
+                      onChange={(e) => handleSelectOfficialFromMaster('mudir', e.target.value)}
+                      className="w-full h-10 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 bg-slate-50/70 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-emerald-500"
+                    >
+                      <option value="">-- Pilih dari Master Guru / Ketik Manual --</option>
+                      {draftTeachers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nama} — {t.kelasDiampu || t.jabatan}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Nama &amp; Gelar (Dapat Diedit)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!activePeriod}
+                      value={activePeriod?.mudirPesantren ?? DEFAULT_MUDIR_NAME}
+                      onChange={(e) =>
+                        updateActivePeriodField({ mudirPesantren: e.target.value })
+                      }
+                      placeholder={DEFAULT_MUDIR_NAME}
+                      className="w-full h-10 px-3 py-1.5 text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1279,12 +1435,50 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
 
             {/* Card 2: Kepala Unit MDA */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
-              <div>
-                <div className="text-xs font-bold text-emerald-700">
-                  Kepala Unit MDA
+              <div className="space-y-2.5">
+                <div>
+                  <div className="text-xs font-bold text-emerald-700">
+                    Kepala Unit MDA
+                  </div>
+                  <div className="font-display font-bold text-sm sm:text-base text-slate-900 mt-0.5 truncate">
+                    {resolveKepalaUnitName(activePeriod?.kepalaUnitMda)}
+                  </div>
                 </div>
-                <div className="font-display font-bold text-sm sm:text-base text-slate-900 mt-0.5 truncate">
-                  {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'}
+
+                <div className="space-y-2 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Pilih dari Data Master Guru
+                    </label>
+                    <select
+                      value={findMatchingTeacherId(activePeriod?.kepalaUnitMda)}
+                      disabled={!activePeriod}
+                      onChange={(e) => handleSelectOfficialFromMaster('kepala', e.target.value)}
+                      className="w-full h-10 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 bg-slate-50/70 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-emerald-500"
+                    >
+                      <option value="">-- Pilih dari Master Guru / Ketik Manual --</option>
+                      {draftTeachers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nama} — {t.kelasDiampu || t.jabatan}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Nama &amp; Gelar (Dapat Diedit)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!activePeriod}
+                      value={activePeriod?.kepalaUnitMda ?? DEFAULT_KEPALA_UNIT_NAME}
+                      onChange={(e) =>
+                        updateActivePeriodField({ kepalaUnitMda: e.target.value })
+                      }
+                      placeholder={DEFAULT_KEPALA_UNIT_NAME}
+                      className="w-full h-10 px-3 py-1.5 text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
                 </div>
               </div>
 

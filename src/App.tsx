@@ -100,6 +100,7 @@ import {
   compactSignatureAssetDataUrl,
   shrinkImageDataUrlWebp,
 } from './utils/imageHelper';
+import { normalizeAcademicPeriods } from './utils/officials';
 import {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -346,6 +347,7 @@ export default function App() {
       );
       setDb({
         ...incomingDb,
+        periods: normalizeAcademicPeriods(incomingDb.periods),
         templateConfig: normalizedTemplate,
       });
       setDbLoadError(null);
@@ -1544,7 +1546,7 @@ export default function App() {
       };
 
       const compactedPeriods: AcademicPeriod[] = await Promise.all(
-        nextPeriods.map(async (p) => ({
+        normalizeAcademicPeriods(nextPeriods).map(async (p) => ({
           ...p,
           ttdMudirUrl: await compactSignatureAssetDataUrl(p.ttdMudirUrl, 'signature', 12000),
           ttdKepalaUnitUrl: await compactSignatureAssetDataUrl(

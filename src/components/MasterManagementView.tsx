@@ -376,7 +376,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       kkmDiniyah: 60,
       kkmTahfidz: 70,
       kkmDigital: 70,
-      kepalaUnitMda: 'Ustadz Azmuhu Syahid, S. Pd',
+      kepalaUnitMda: 'Ustadz Azmuhu Syahid, S.Pd',
       mudirPesantren: 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd',
       isActive: false,
     });

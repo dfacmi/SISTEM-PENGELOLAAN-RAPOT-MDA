@@ -37,12 +37,14 @@ import {
   compressImageToDataUrl,
   normalizeDisplayImageUrl,
 } from '../utils/imageHelper';
+import { resolveKepalaUnitName, resolveMudirName } from '../utils/officials';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
 import {
   RadarFivePillarsChart,
   SemesterProgressChart,
   TrendSeriesPoint,
 } from './Charts';
+import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { MdaLogo, PortfolioArtwork, StudentAvatar } from './MdaLogo';
 import { TahfidzJuzDonutChart } from './TahfidzJuzDonutChart';
 
@@ -114,6 +116,28 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
     const idx = studentReports.findIndex((r) => r.id === currentReport.id);
     return idx > 0 ? studentReports[idx - 1] : undefined;
   }, [studentReports, currentReport]);
+
+  const activePeriod = useMemo(
+    () =>
+      db.periods.find(
+        (p) =>
+          p.tahunAkademik === (currentReport?.tahunAkademik || selectedYear) &&
+          p.semester === (currentReport?.semester || selectedSemester)
+      ) ||
+      db.periods.find((p) => p.isActive) ||
+      db.periods[0],
+    [db.periods, currentReport, selectedYear, selectedSemester]
+  );
+
+  const waliTeacher = useMemo(
+    () =>
+      db.teachers.find(
+        (t) =>
+          t.id === student?.waliKelasId ||
+          t.nama.trim().toLowerCase() === (student?.waliKelasNama || '').trim().toLowerCase()
+      ),
+    [db.teachers, student]
+  );
 
   const trendData: TrendSeriesPoint[] = useMemo(() => {
     return studentReports.map((r) => {
@@ -246,6 +270,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
           ['sec-tahfidz', 'Tahfidz & Karakter'],
           ['sec-akademik', 'Diniyah & Skill'],
           ['sec-catatan', 'Catatan Wali'],
+          ['sec-pengesahan', 'Pengesahan'],
           ['sec-karya', `Hasil Karya (${studentProjects.length})`],
         ].map(([targetId, label]) => (
           <button
@@ -1048,6 +1073,177 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* KOLOM PENGESAHAN RESMI E-RAPOR WEB */}
+      <div
+        id="sec-pengesahan"
+        className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4 scroll-mt-20 min-w-0"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="font-display font-bold text-slate-900 text-base sm:text-lg">
+              Pengesahan Resmi e-Rapor
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Keputusan Semester: <strong className="text-emerald-700">{currentReport.keputusanSemester}</strong>
+            </p>
+          </div>
+          <div className="text-xs sm:text-sm font-semibold text-slate-700 tabular-nums">
+            {tpl.kotaTanggal},{' '}
+            {resolveTanggalRapor(
+              currentReport.tanggalRapor,
+              currentReport.semester,
+              currentReport.tahunAkademik
+            )}
+          </div>
+        </div>
+
+        {(() => {
+          const ttdScalePct = Math.max(
+            60,
+            Math.min(140, Math.round(Number(tpl.ttdScalePct ?? 100)))
+          );
+          const ttdFactor = ttdScalePct / 100;
+          const stempelScalePct = Math.max(
+            70,
+            Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
+          );
+          const stempelFactor = stempelScalePct / 100;
+          const boxHeightPx = Math.round(78 * Math.max(0.85, Math.min(1.24, ttdFactor)));
+          const imgHeightPx = Math.round(60 * ttdFactor);
+          const imgMaxHeightPx = Math.round(64 * ttdFactor);
+          const stampSizePx = Math.round(66 * stempelFactor);
+          const showStempelOnMudir =
+            Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
+
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-3 rounded-xl border border-slate-200 overflow-hidden bg-white divide-y md:divide-y-0 md:divide-x divide-slate-200 text-center">
+              {/* Kepala Unit MDA */}
+              <div className="flex flex-col justify-between min-w-0">
+                <div
+                  className="py-2.5 px-3 text-white text-xs sm:text-sm font-bold"
+                  style={{ backgroundColor: theme.darkPill }}
+                >
+                  Kepala Unit MDA
+                </div>
+                <div className="p-4 flex flex-col items-center justify-end flex-1">
+                  <div
+                    className="flex items-center justify-center mb-1.5 w-full"
+                    style={{ height: `${boxHeightPx}px` }}
+                  >
+                    {activePeriod?.ttdKepalaUnitUrl ? (
+                      <EnhancedSignatureImage
+                        src={activePeriod.ttdKepalaUnitUrl}
+                        alt="TTD Kepala Unit MDA"
+                        mode="signature"
+                        className="object-contain select-none"
+                        style={{
+                          height: `${imgHeightPx}px`,
+                          maxHeight: `${imgMaxHeightPx}px`,
+                          maxWidth: '185px',
+                          width: 'auto',
+                        }}
+                      />
+                    ) : (
+                      <span className="text-xs text-slate-400">Belum diunggah</span>
+                    )}
+                  </div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900 break-words">
+                    ( {resolveKepalaUnitName(activePeriod?.kepalaUnitMda)} )
+                  </div>
+                </div>
+              </div>
+
+              {/* Wali Kelas */}
+              <div className="flex flex-col justify-between min-w-0">
+                <div
+                  className="py-2.5 px-3 text-white text-xs sm:text-sm font-bold"
+                  style={{ backgroundColor: theme.darkPill }}
+                >
+                  Wali Kelas ({student.kelas})
+                </div>
+                <div className="p-4 flex flex-col items-center justify-end flex-1">
+                  <div
+                    className="flex items-center justify-center mb-1.5 w-full"
+                    style={{ height: `${boxHeightPx}px` }}
+                  >
+                    {waliTeacher?.ttdUrl ? (
+                      <EnhancedSignatureImage
+                        src={waliTeacher.ttdUrl}
+                        alt="TTD Wali Kelas"
+                        mode="signature"
+                        className="object-contain select-none"
+                        style={{
+                          height: `${imgHeightPx}px`,
+                          maxHeight: `${imgMaxHeightPx}px`,
+                          maxWidth: '185px',
+                          width: 'auto',
+                        }}
+                      />
+                    ) : (
+                      <span className="text-xs text-slate-400">Belum diunggah</span>
+                    )}
+                  </div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900 break-words">
+                    ( {student.waliKelasNama || waliTeacher?.nama || 'Wali Kelas'} )
+                  </div>
+                </div>
+              </div>
+
+              {/* Mudir / Kepala Pesantren */}
+              <div className="flex flex-col justify-between min-w-0">
+                <div
+                  className="py-2.5 px-3 text-white text-xs sm:text-sm font-bold"
+                  style={{ backgroundColor: theme.darkPill }}
+                >
+                  Mudir / Kepala Pesantren
+                </div>
+                <div className="p-4 flex flex-col items-center justify-end flex-1">
+                  <div
+                    className="relative flex items-center justify-center mb-1.5 w-full"
+                    style={{ height: `${boxHeightPx}px` }}
+                  >
+                    {showStempelOnMudir && (
+                      <EnhancedSignatureImage
+                        src={tpl.stempelUrl}
+                        alt="Stempel Lembaga"
+                        mode="stamp"
+                        maxWidth={240}
+                        className="absolute left-6 sm:left-4 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20 select-none"
+                        style={{
+                          width: `${stampSizePx}px`,
+                          height: `${stampSizePx}px`,
+                        }}
+                      />
+                    )}
+                    {activePeriod?.ttdMudirUrl ? (
+                      <EnhancedSignatureImage
+                        src={activePeriod.ttdMudirUrl}
+                        alt="TTD Mudir Pesantren"
+                        mode="signature"
+                        className="relative z-10 object-contain select-none"
+                        style={{
+                          height: `${imgHeightPx}px`,
+                          maxHeight: `${imgMaxHeightPx}px`,
+                          maxWidth: '185px',
+                          width: 'auto',
+                        }}
+                      />
+                    ) : (
+                      <span className="relative z-10 text-xs text-slate-400">
+                        Belum diunggah
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900 break-words">
+                    ( {resolveMudirName(activePeriod?.mudirPesantren)} )
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* HASIL KARYA & PORTOFOLIO ANAK (Ditaruh di bagian akhir halaman rapor wali) */}

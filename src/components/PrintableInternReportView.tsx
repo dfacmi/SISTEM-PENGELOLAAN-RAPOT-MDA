@@ -37,6 +37,7 @@ import {
   resolveStudentDailySchedule,
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
+import { resolveKepalaUnitName } from '../utils/officials';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
 import { MdaLogo } from './MdaLogo';
 
@@ -1308,7 +1309,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                 )}
               </div>
               <div className="font-bold text-slate-900 underline break-words max-w-[190px]">
-                {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'}
+                {resolveKepalaUnitName(activePeriod?.kepalaUnitMda)}
               </div>
               <div className="text-[9.5px] text-slate-500">Kepala Unit MDA</div>
             </div>
