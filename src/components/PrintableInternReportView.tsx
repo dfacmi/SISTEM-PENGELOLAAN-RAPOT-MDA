@@ -22,9 +22,9 @@ import {
   formatMonthYearIndonesia,
   formatTanggalIndonesia,
   formatTanggalShort,
+  generateAutoGeneralEvaluation,
   getAvailableLogMonths,
   getCurrentYearMonthLocal,
-  getDaysInYearMonth,
   getInternTargetKey,
   getStudentPlacement,
   INTERN_HOURLY_BLOCK_DEFS,
@@ -118,12 +118,22 @@ const AutoFitPageContent: React.FC<{
   }, [depsKey]);
 
   return (
-    <div ref={viewportRef} className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
-      <div
-        ref={contentRef}
-        className="flex-1 w-full min-w-0 px-8 pt-7 pb-3 flex flex-col justify-between"
-      >
-        {children}
+    <div className="flex-1 min-h-0 px-4 pt-3.5 pb-2.5 flex flex-col bg-white">
+      <div className="flex-1 min-h-0 rounded-[10px] border border-[#0f766e]/45 bg-white flex flex-col overflow-hidden">
+        <div
+          className="h-[3px] w-full shrink-0"
+          style={{
+            background: 'linear-gradient(90deg, #059669 0%, #0d9488 55%, #0099e5 100%)',
+          }}
+        />
+        <div ref={viewportRef} className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
+          <div
+            ref={contentRef}
+            className="flex-1 w-full min-w-0 px-5 pt-3.5 pb-3 flex flex-col justify-between"
+          >
+            {children}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -471,13 +481,11 @@ interface InternPageSpec {
 
 function buildInternPdfPages(
   logs: InternDailyLog[],
-  itemsCount: number,
   relevantDivisions: InternDivision[],
   placement: InternStudentPlacement
 ): InternPageSpec[] {
-  const fullMatrixOnPage1 = itemsCount <= 9;
-  const pageBudget = 800;
-  const signatureNeededPx = 210;
+  const pageBudget = 785;
+  const signatureNeededPx = 216;
 
   const pages: InternPageSpec[] = [
     {
@@ -485,16 +493,12 @@ function buildInternPdfPages(
       logs: [],
       showSignature: false,
     },
-  ];
-
-  // If custom tracker has >9 items, place both halves (1-15 & 16-30/31) together on Page 2
-  if (!fullMatrixOnPage1) {
-    pages.push({
+    {
       type: 'matrix_full',
       logs: [],
       showSignature: false,
-    });
-  }
+    },
+  ];
 
   // 1 Division = 1 A4 Page normally; auto-split across 2 pages if content/notes exceed 1 A4 sheet
   relevantDivisions.forEach((div, idx) => {
@@ -632,38 +636,40 @@ const Page1MiniKpiDonut: React.FC<{
   const dashOffset = c - (safePct / 100) * c;
 
   return (
-    <div className="bg-white border border-[#0f766e]/40 rounded-lg px-2 py-2 flex items-center gap-2 min-w-0">
-      <div className="relative w-[42px] h-[42px] shrink-0">
-        <svg viewBox="0 0 48 48" className="w-full h-full -rotate-90">
-          <circle cx="24" cy="24" r={r} fill="none" stroke="#e2e8f0" strokeWidth="5.5" />
-          <circle
-            cx="24"
-            cy="24"
-            r={r}
-            fill="none"
-            stroke={accentColor}
-            strokeWidth="5.5"
-            strokeLinecap="round"
-            strokeDasharray={c}
-            strokeDashoffset={dashOffset}
-          />
-        </svg>
-        <div
-          className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums"
-          style={{ color: darkColor }}
-        >
-          {safePct}%
-        </div>
+    <div className="bg-white border border-[#0f766e]/40 rounded-lg px-2.5 pt-2 pb-2 flex flex-col gap-1.5 min-w-0">
+      <div className="text-[8.5px] font-bold uppercase tracking-[0.03em] leading-[1.35] text-[#064e3b] text-center pb-1 border-b border-emerald-100">
+        {title}
       </div>
-      <div className="min-w-0 flex-1 leading-tight">
-        <div className="text-[8.5px] font-bold uppercase tracking-normal text-[#064e3b] whitespace-nowrap">
-          {title}
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="relative w-[42px] h-[42px] shrink-0">
+          <svg viewBox="0 0 48 48" className="w-full h-full -rotate-90">
+            <circle cx="24" cy="24" r={r} fill="none" stroke="#e2e8f0" strokeWidth="5.5" />
+            <circle
+              cx="24"
+              cy="24"
+              r={r}
+              fill="none"
+              stroke={accentColor}
+              strokeWidth="5.5"
+              strokeLinecap="round"
+              strokeDasharray={c}
+              strokeDashoffset={dashOffset}
+            />
+          </svg>
+          <div
+            className="absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums"
+            style={{ color: darkColor }}
+          >
+            {safePct}%
+          </div>
         </div>
-        <div className="text-[10.5px] font-bold text-[#0f172a] tabular-nums whitespace-nowrap mt-0.5">
-          {primaryText}
-        </div>
-        <div className="text-[9px] text-slate-600 tabular-nums whitespace-nowrap">
-          {secondaryText}
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="text-[10.5px] font-bold text-[#0f172a] tabular-nums truncate">
+            {primaryText}
+          </div>
+          <div className="text-[8.5px] text-slate-600 tabular-nums leading-snug break-words">
+            {secondaryText}
+          </div>
         </div>
       </div>
     </div>
@@ -955,15 +961,95 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
     [db.periods]
   );
 
+  const page1MutabaahColumns = useMemo(() => {
+    const monthHasAnswered = matrixFullMonth.rows.some((r) => r.answeredCount > 0);
+    const overallStatById = new Map(stats.itemStats.map((st) => [st.item.id, st]));
+
+    const mapped = matrixFullMonth.rows.map((row) => {
+      const fallback = overallStatById.get(row.item.id);
+      const useFallback = !monthHasAnswered && studentLogs.length > 0 && fallback;
+      const yes = useFallback ? fallback.yesCount : row.yesCount;
+      const answered = useFallback ? fallback.totalAnswered : row.answeredCount;
+      const pct = answered > 0 ? Math.round((yes / answered) * 100) : 0;
+      return {
+        id: row.item.id,
+        label: row.item.label,
+        group: row.item.group,
+        yes,
+        answered,
+        pct,
+      };
+    });
+
+    return {
+      leftSholat: mapped.filter((m) => m.group === 'sholat'),
+      rightOther: mapped.filter((m) => m.group !== 'sholat'),
+      usingFallbackOverall: !monthHasAnswered && studentLogs.length > 0,
+    };
+  }, [matrixFullMonth.rows, stats.itemStats, studentLogs.length]);
+
+  const docRecap = useMemo(() => {
+    let totalFotos = 0;
+    let totalVideos = 0;
+    for (const log of studentLogs) {
+      if (Array.isArray(log.fotoUrls)) {
+        totalFotos += log.fotoUrls.filter((u) => Boolean(String(u || '').trim())).length;
+      }
+      if (normalizeExternalMediaUrl(log.videoUrl)) {
+        totalVideos += 1;
+      }
+    }
+    const scheduleCompliancePct =
+      stats.totalDays > 0
+        ? Math.round((competenceSummary.logsWithScheduleCount / stats.totalDays) * 100)
+        : 0;
+    return {
+      totalFotos,
+      totalVideos,
+      scheduleCompliancePct,
+    };
+  }, [studentLogs, stats.totalDays, competenceSummary.logsWithScheduleCount]);
+
+  const totalTrackerYes = stats.sholatYesTotal + stats.otherYesTotal;
+  const totalTrackerAnswered = stats.sholatAnsweredTotal + stats.otherAnsweredTotal;
+  const trackerCompliancePct =
+    totalTrackerAnswered > 0 ? Math.round((totalTrackerYes / totalTrackerAnswered) * 100) : 0;
+
+  const advisorGeneralEvaluation = useMemo(() => {
+    const manualSaved = (studentPlacement.generalEvaluation || '').trim();
+    const autoSummary = generateAutoGeneralEvaluation({
+      studentName: student?.nama || 'Santri',
+      divisionNames: relevantDivInfo.divisions.map((d) => d.nama),
+      totalDays: stats.totalDays,
+      completedSubbabsCount: competenceSummary.completedSubbabsCount,
+      tilawahHalaman: tilawahProgress.totalHalaman,
+      trackerCompliancePct,
+    });
+
+    return {
+      competenceFocus: (profile?.kompetensiMagang || '').trim(),
+      isCustomSaved: Boolean(manualSaved),
+      summaryText: manualSaved || autoSummary,
+    };
+  }, [
+    studentPlacement.generalEvaluation,
+    student?.nama,
+    relevantDivInfo.divisions,
+    stats.totalDays,
+    competenceSummary.completedSubbabsCount,
+    tilawahProgress.totalHalaman,
+    trackerCompliancePct,
+    profile?.kompetensiMagang,
+  ]);
+
   const pages = useMemo(
     () =>
       buildInternPdfPages(
         studentLogs,
-        trackerItems.length,
         relevantDivInfo.divisions,
         studentPlacement
       ),
-    [studentLogs, trackerItems.length, relevantDivInfo.divisions, studentPlacement]
+    [studentLogs, relevantDivInfo.divisions, studentPlacement]
   );
 
   if (!student) {
@@ -1152,70 +1238,86 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
     </div>
   );
 
-  const SignatureBlock = () => (
-    <div className="mt-3 border border-[#0f766e]/50 bg-white rounded-lg overflow-hidden">
-      <div className="bg-[#f0fdf4] border-b border-emerald-200/80 px-4 py-1.5 flex items-center justify-between text-[10px]">
-        <span className="font-bold text-[#064e3b] uppercase tracking-wide">
-          Lembar Pengesahan Laporan PKL &amp; Mutabaah Ibadah
-        </span>
-        <span className="font-semibold text-slate-700">
-          {tpl.kotaTanggal || 'Sukoharjo'},{' '}
-          {new Date().toLocaleDateString('id-ID', {
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-          })}
-        </span>
+  const SignatureBlock = () => {
+    const pembimbingName =
+      profile?.pembimbingNama ||
+      relevantDivInfo.effectivePembimbing ||
+      student.waliKelasNama ||
+      'Pembimbing PKL';
+
+    return (
+      <div className="mt-3 border border-[#0f766e]/50 bg-white rounded-lg overflow-hidden">
+        <div className="bg-[#f0fdf4] border-b border-emerald-200/80 px-4 py-1.5 flex items-center justify-between text-[10px]">
+          <span className="font-bold text-[#064e3b] uppercase tracking-wide">
+            Lembar Pengesahan Laporan PKL &amp; Mutabaah Ibadah
+          </span>
+          <span className="font-semibold text-slate-700">
+            {tpl.kotaTanggal || 'Sukoharjo'},{' '}
+            {new Date().toLocaleDateString('id-ID', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })}
+          </span>
+        </div>
+        <div className="px-4 py-3 grid grid-cols-3 gap-4 text-center text-[10.5px] text-[#1e293b]">
+          <div className="flex flex-col items-center justify-between min-h-[116px]">
+            <div>
+              <div className="text-slate-600">Santri PKL / Peserta,</div>
+              <div className="font-semibold text-slate-800">Peserta Magang</div>
+            </div>
+            <div className="flex flex-col items-center">
+              <div className="h-16 w-[160px]" />
+              <div className="font-bold text-slate-900 underline break-words max-w-[190px]">
+                {student.nama}
+              </div>
+              <div className="text-[9.5px] text-slate-500">
+                ID: {student.nisnMda} · {student.kelas}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-between min-h-[116px]">
+            <div>
+              <div className="text-slate-600">Mengetahui,</div>
+              <div className="font-semibold text-slate-800">Pembimbing PKL</div>
+            </div>
+            <div className="flex flex-col items-center">
+              <div className="h-16 w-[160px]" />
+              <div className="font-bold text-slate-900 underline break-words max-w-[190px]">
+                {pembimbingName}
+              </div>
+              <div className="text-[9.5px] text-slate-500">Pembimbing PKL</div>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-between min-h-[116px]">
+            <div>
+              <div className="text-slate-600">Disahkan oleh,</div>
+              <div className="font-semibold text-slate-800">Kepala Unit MDA</div>
+            </div>
+            <div className="flex flex-col items-center">
+              <div className="h-16 w-[160px] flex items-center justify-center mb-1">
+                {activePeriod?.ttdKepalaUnitUrl && (
+                  <img
+                    src={normalizeDisplayImageUrl(activePeriod.ttdKepalaUnitUrl)}
+                    alt="TTD Kepala Unit"
+                    referrerPolicy="no-referrer"
+                    className="max-h-16 max-w-[160px] w-auto h-auto object-contain mix-blend-multiply"
+                  />
+                )}
+              </div>
+              <div className="font-bold text-slate-900 underline break-words max-w-[190px]">
+                {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'}
+              </div>
+              <div className="text-[9.5px] text-slate-500">Kepala Unit MDA</div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="px-4 py-3 grid grid-cols-3 gap-4 text-center text-[10.5px] text-[#1e293b]">
-        <div className="flex flex-col items-center justify-between min-h-[112px]">
-          <div className="text-slate-600">Santri Peserta Magang,</div>
-          <div className="flex flex-col items-center">
-            <div className="h-16 w-[160px]" />
-            <div className="font-bold text-slate-900 underline">{student.nama}</div>
-            <div className="text-[9.5px] text-slate-500">ID: {student.nisnMda}</div>
-          </div>
-        </div>
+    );
+  };
 
-        <div className="flex flex-col items-center justify-between min-h-[112px]">
-          <div className="text-slate-600">Pembimbing Magang / Wali Kelas,</div>
-          <div className="flex flex-col items-center">
-            <div className="h-16 w-[160px]" />
-            <div className="font-bold text-slate-900 underline">
-              {profile?.pembimbingNama || student.waliKelasNama || 'Pembimbing Magang'}
-            </div>
-            <div className="text-[9.5px] text-slate-500">Pembimbing Lapangan</div>
-          </div>
-        </div>
-
-        <div className="flex flex-col items-center justify-between min-h-[112px]">
-          <div>
-            <div className="text-slate-600">Mengetahui,</div>
-            <div className="font-semibold text-slate-800">Kepala Unit MDA</div>
-          </div>
-          <div className="flex flex-col items-center">
-            <div className="h-16 w-[160px] flex items-center justify-center mb-1">
-              {activePeriod?.ttdKepalaUnitUrl && (
-                <img
-                  src={normalizeDisplayImageUrl(activePeriod.ttdKepalaUnitUrl)}
-                  alt="TTD Kepala Unit"
-                  referrerPolicy="no-referrer"
-                  className="max-h-16 max-w-[160px] w-auto h-auto object-contain mix-blend-multiply"
-                />
-              )}
-            </div>
-            <div className="font-bold text-slate-900 underline">
-              {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'}
-            </div>
-            <div className="text-[9.5px] text-slate-500">Kepala Unit</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  const daysInSelectedMonth = getDaysInYearMonth(selectedMatrixMonth);
-  const fullMatrixOnPage1 = trackerItems.length <= 9;
   const activeRatioPct =
     relevantDivInfo.targetDaysTotal > 0
       ? Math.min(
@@ -1225,10 +1327,6 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
       : stats.totalDays > 0
         ? 100
         : 0;
-  const totalTrackerYes = stats.sholatYesTotal + stats.otherYesTotal;
-  const totalTrackerAnswered = stats.sholatAnsweredTotal + stats.otherAnsweredTotal;
-  const trackerCompliancePct =
-    totalTrackerAnswered > 0 ? Math.round((totalTrackerYes / totalTrackerAnswered) * 100) : 0;
   const placedDivisionsSummaryText =
     relevantDivInfo.placedDivisions.length > 0
       ? relevantDivInfo.placedDivisions
@@ -1244,11 +1342,7 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
         ? relevantDivInfo.divisions.map((d) => d.nama).join(', ')
         : '-';
 
-  const matrixRowPadClass = fullMatrixOnPage1
-    ? trackerItems.length >= 9
-      ? 'py-[4.5px]'
-      : 'py-1.5'
-    : 'py-2';
+  const matrixRowPadClass = trackerItems.length >= 11 ? 'py-1.5' : 'py-2';
 
   const FullMonthMatrixSection = () => (
     <div className="space-y-2.5">
@@ -1592,24 +1686,33 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                           />
                         </div>
 
-                        {/* Matriks 1 Bulan Penuh di Halaman 1 jika <= 10 item */}
-                        {fullMatrixOnPage1 ? (
-                          <FullMonthMatrixSection />
-                        ) : (
-                          <div className="bg-white border border-slate-300 rounded-lg px-4 py-3 space-y-2">
-                            <div className="text-[11.5px] font-bold text-slate-900">
-                              Ringkasan Capaian Per Divisi PKL
+                        {/* Ringkasan Eksekutif Halaman 1: Capaian Divisi, Mutabaah Ibadah & Kebersihan, serta Rekap Dokumentasi */}
+                        <div className="space-y-2.5">
+                          <div className="bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[11px] font-bold text-[#064e3b] uppercase tracking-wide">
+                                Ringkasan Capaian Per Divisi PKL
+                              </div>
+                              <div className="text-[9.5px] font-semibold text-slate-500 tabular-nums">
+                                {competenceSummary.divisions.length} Divisi Terjadwal
+                              </div>
                             </div>
-                            <div className="space-y-1.5">
+                            <div
+                              className={
+                                competenceSummary.divisions.length > 2
+                                  ? 'grid grid-cols-2 gap-x-4 gap-y-1.5'
+                                  : 'space-y-1.5'
+                              }
+                            >
                               {competenceSummary.divisions.map((item) => (
-                                <div key={`summary-bar-${item.division.id}`} className="space-y-0.5">
-                                  <div className="flex items-center justify-between text-[10.5px] font-semibold">
-                                    <span className="text-slate-800">{item.division.nama}</span>
-                                    <span className="text-emerald-800 tabular-nums">
+                                <div key={`summary-bar-${item.division.id}`} className="space-y-0.5 min-w-0">
+                                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
+                                    <span className="text-slate-800 truncate">{item.division.nama}</span>
+                                    <span className="text-emerald-800 tabular-nums shrink-0">
                                       {item.completedCount}/{item.totalCount} Subbab ({item.pct}%)
                                     </span>
                                   </div>
-                                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
+                                  <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
                                     <div
                                       className="h-full rounded-full"
                                       style={{
@@ -1621,16 +1724,137 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
                                 </div>
                               ))}
                             </div>
-                            <div className="text-[10.5px] text-slate-600 pt-1">
-                              Matriks Mutabaah Ibadah 1 Bulan Penuh (Tanggal 1–{daysInSelectedMonth}
-                              ) disajikan pada halaman berikutnya.
+                          </div>
+
+                          {/* Bagian A — Ringkasan Mutabaah Ibadah & Amal Kebersihan (2 Kolom Progress Bar Mini) */}
+                          <div className="bg-white border border-[#0f766e]/40 rounded-lg overflow-hidden">
+                            <div className="bg-[#f0fdf4] border-b border-emerald-200/80 px-3.5 py-1.5 flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#064e3b]">
+                                Ringkasan Mutabaah Ibadah &amp; Amal Kebersihan
+                              </span>
+                              <span className="text-[9.5px] font-semibold text-[#0f766e] tabular-nums">
+                                {page1MutabaahColumns.usingFallbackOverall
+                                  ? 'Rekap Akumulasi Jurnal'
+                                  : `Periode: ${matrixFullMonth.monthLabel}`}
+                              </span>
+                            </div>
+                            <div className="px-3.5 py-2.5 grid grid-cols-2 gap-4 bg-white">
+                              {/* Kolom Kiri: Sholat 5 Waktu */}
+                              <div className="space-y-1.5 min-w-0">
+                                <div className="text-[9.5px] font-bold uppercase tracking-wide text-[#065f46] border-b border-emerald-100 pb-0.5">
+                                  Sholat Wajib 5 Waktu
+                                </div>
+                                {page1MutabaahColumns.leftSholat.map((row) => (
+                                  <div key={`p1-sholat-${row.id}`} className="space-y-0.5 min-w-0">
+                                    <div className="flex items-center justify-between gap-2 text-[9.5px]">
+                                      <span className="text-slate-800 font-medium truncate">
+                                        {row.label}
+                                      </span>
+                                      <span className="font-bold text-[#047857] tabular-nums shrink-0">
+                                        {row.pct}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200/80">
+                                      <div
+                                        className="h-full rounded-full"
+                                        style={{
+                                          width: `${row.pct}%`,
+                                          backgroundColor: '#059669',
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Kolom Kanan: Tilawah, Kebersihan & Amal Lainnya */}
+                              <div className="space-y-1.5 min-w-0">
+                                <div className="text-[9.5px] font-bold uppercase tracking-wide text-[#0f766e] border-b border-teal-100 pb-0.5">
+                                  Tilawah &amp; Amal Kebersihan
+                                </div>
+                                {page1MutabaahColumns.rightOther.map((row) => (
+                                  <div key={`p1-other-${row.id}`} className="space-y-0.5 min-w-0">
+                                    <div className="flex items-center justify-between gap-2 text-[9.5px]">
+                                      <span className="text-slate-800 font-medium truncate">
+                                        {row.label}
+                                      </span>
+                                      <span className="font-bold text-[#0f766e] tabular-nums shrink-0">
+                                        {row.pct}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200/80">
+                                      <div
+                                        className="h-full rounded-full"
+                                        style={{
+                                          width: `${row.pct}%`,
+                                          backgroundColor: '#0d9488',
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           </div>
-                        )}
+
+                          {/* Bagian B — Rekap Dokumentasi & Catatan Evaluasi Umum Pembimbing PKL */}
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-4 gap-2">
+                              <div className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-center">
+                                <div className="text-[8.5px] font-bold uppercase text-slate-500">
+                                  Hari PKL Tercatat
+                                </div>
+                                <div className="text-[12px] font-bold text-[#064e3b] tabular-nums mt-0.5">
+                                  {stats.totalDays} Hari
+                                </div>
+                              </div>
+                              <div className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-center">
+                                <div className="text-[8.5px] font-bold uppercase text-slate-500">
+                                  Kepatuhan Jadwal Kerja
+                                </div>
+                                <div className="text-[12px] font-bold text-[#0f766e] tabular-nums mt-0.5">
+                                  {docRecap.scheduleCompliancePct}% ({competenceSummary.logsWithScheduleCount} Hr)
+                                </div>
+                              </div>
+                              <div className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-center">
+                                <div className="text-[8.5px] font-bold uppercase text-slate-500">
+                                  Total Foto Dokumentasi
+                                </div>
+                                <div className="text-[12px] font-bold text-[#0284c7] tabular-nums mt-0.5">
+                                  {docRecap.totalFotos} Foto
+                                </div>
+                              </div>
+                              <div className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-center">
+                                <div className="text-[8.5px] font-bold uppercase text-slate-500">
+                                  Total Tautan Video
+                                </div>
+                                <div className="text-[12px] font-bold text-slate-900 tabular-nums mt-0.5">
+                                  {docRecap.totalVideos} Video
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="border border-[#0f766e]/40 rounded-lg bg-[#f4faf7] px-3.5 py-2 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wide text-[#064e3b]">
+                                  Catatan &amp; Evaluasi Umum Pembimbing PKL
+                                </div>
+                                {advisorGeneralEvaluation.competenceFocus && (
+                                  <span className="text-[9px] font-semibold text-[#0f766e] truncate max-w-[280px]">
+                                    Fokus: {advisorGeneralEvaluation.competenceFocus}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[9.5px] leading-[1.45] text-[#1e293b] whitespace-pre-line">
+                                {advisorGeneralEvaluation.summaryText}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     )}
 
-                    {/* ================= PAGE 2 (KHUSUS JIKA ITEM IBADAH > 9): MATRIKS 1 BULAN PENUH ================= */}
+                    {/* ================= PAGE 2: MATRIKS MUTABAAH IBADAH (1 BULAN PENUH) ================= */}
                     {page.type === 'matrix_full' && <FullMonthMatrixSection />}
 
                     {/* ================= LAPORAN PER DIVISI (1 HALAMAN A4 ATAU AUTO-LANJUTAN BILA CATATAN/BARIS PANJANG) ================= */}

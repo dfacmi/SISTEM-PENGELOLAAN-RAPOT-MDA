@@ -53,6 +53,7 @@ import {
   formatMagangPeriodRange,
   formatTanggalIndonesia,
   formatTanggalShort,
+  generateAutoGeneralEvaluation,
   getStudentPlacement,
   getTodayIsoDateLocal,
   getTrackerButtonLabels,
@@ -162,6 +163,12 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
   const [editPembimbing, setEditPembimbing] = useState('');
   const [savingModalProfile, setSavingModalProfile] = useState(false);
 
+  // Catatan & Evaluasi Umum Pembimbing PKL (Otomatis + Editable)
+  const [generalEvalDraft, setGeneralEvalDraft] = useState('');
+  const [savingGeneralEval, setSavingGeneralEval] = useState(false);
+  const [modalGeneralEvalDraft, setModalGeneralEvalDraft] = useState('');
+  const [savingModalGeneralEval, setSavingModalGeneralEval] = useState(false);
+
   // Sub-tab 2: Tracker Items Config state
   const [draftItems, setDraftItems] = useState<InternTrackerItem[]>(trackerItems);
   const [draftHalamanPerJuz, setDraftHalamanPerJuz] = useState<number>(halamanPerJuzConfig);
@@ -252,6 +259,43 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
     [activeMatrixLogs, programConfig, activeMatrixRelevant.divisions]
   );
 
+  const activeMatrixAutoEval = useMemo(() => {
+    if (!activeMatrixStudent) return '';
+    const tStats = computeInternTrackerStats(activeMatrixLogs, trackerItems);
+    const tTilawah = computeTilawahProgress(activeMatrixLogs, halamanPerJuzConfig);
+    const yesTotal = tStats.sholatYesTotal + tStats.otherYesTotal;
+    const ansTotal = tStats.sholatAnsweredTotal + tStats.otherAnsweredTotal;
+    const compliancePct = ansTotal > 0 ? Math.round((yesTotal / ansTotal) * 100) : 0;
+    return generateAutoGeneralEvaluation({
+      studentName: activeMatrixStudent.nama,
+      divisionNames: activeMatrixRelevant.divisions.map((d) => d.nama),
+      totalDays: tStats.totalDays,
+      completedSubbabsCount: activeMatrixCompetence.completedSubbabsCount,
+      tilawahHalaman: tTilawah.totalHalaman,
+      trackerCompliancePct: compliancePct,
+    });
+  }, [
+    activeMatrixStudent,
+    activeMatrixLogs,
+    trackerItems,
+    halamanPerJuzConfig,
+    activeMatrixRelevant.divisions,
+    activeMatrixCompetence.completedSubbabsCount,
+  ]);
+
+  useEffect(() => {
+    if (!activeMatrixStudent) {
+      setGeneralEvalDraft('');
+      return;
+    }
+    const saved = (activeMatrixPlacement.generalEvaluation || '').trim();
+    setGeneralEvalDraft(saved || activeMatrixAutoEval);
+  }, [
+    activeMatrixStudent?.id,
+    activeMatrixPlacement.generalEvaluation,
+    activeMatrixAutoEval,
+  ]);
+
   const summaryStats = useMemo(() => {
     const logsForFilteredOnDate: InternDailyLog[] = [];
     let filledCount = 0;
@@ -332,6 +376,46 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
     [inspectedStudentLogs, halamanPerJuzConfig]
   );
 
+  const inspectedPlacement = useMemo(
+    () => getStudentPlacement(programConfig, inspectedStudent?.id),
+    [programConfig, inspectedStudent?.id]
+  );
+
+  const inspectedAutoEval = useMemo(() => {
+    if (!inspectedStudent) return '';
+    const rel = resolveStudentRelevantDivisions(
+      programConfig,
+      inspectedStudent.id,
+      inspectedStudentLogs,
+      inspectedProfile,
+      inspectedStudent.kelas
+    );
+    const comp = computeStudentDivisionCompetence(
+      inspectedStudentLogs,
+      programConfig,
+      rel.divisions.map((d) => d.id)
+    );
+    const tStats = computeInternTrackerStats(inspectedStudentLogs, trackerItems);
+    const yesTotal = tStats.sholatYesTotal + tStats.otherYesTotal;
+    const ansTotal = tStats.sholatAnsweredTotal + tStats.otherAnsweredTotal;
+    const compliancePct = ansTotal > 0 ? Math.round((yesTotal / ansTotal) * 100) : 0;
+    return generateAutoGeneralEvaluation({
+      studentName: inspectedStudent.nama,
+      divisionNames: rel.divisions.map((d) => d.nama),
+      totalDays: tStats.totalDays,
+      completedSubbabsCount: comp.completedSubbabsCount,
+      tilawahHalaman: inspectedStudentTilawah.totalHalaman,
+      trackerCompliancePct: compliancePct,
+    });
+  }, [
+    inspectedStudent,
+    inspectedStudentLogs,
+    inspectedProfile,
+    programConfig,
+    trackerItems,
+    inspectedStudentTilawah.totalHalaman,
+  ]);
+
   const activeModalLog = useMemo(() => {
     if (!inspectedStudent) return undefined;
     return logsByStudentDate.get(`${inspectedStudent.id}_${modalDate}`);
@@ -346,7 +430,14 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
     setEditKompetensi(inspectedProfile?.kompetensiMagang || '');
     setEditIncome(String(inspectedProfile?.incomeMagangRp ?? 0));
     setEditPembimbing(inspectedProfile?.pembimbingNama || '');
-  }, [inspectedStudent, inspectedProfile]);
+    const saved = (inspectedPlacement.generalEvaluation || '').trim();
+    setModalGeneralEvalDraft(saved || inspectedAutoEval);
+  }, [
+    inspectedStudent,
+    inspectedProfile,
+    inspectedPlacement.generalEvaluation,
+    inspectedAutoEval,
+  ]);
 
   useEffect(() => {
     setModalPhotoError(null);
@@ -522,6 +613,31 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
       });
     } finally {
       setSavingModalProfile(false);
+    }
+  };
+
+  const handleSaveStudentGeneralEvaluation = async (
+    targetStudentId: string,
+    textValue: string,
+    source: 'monitoring' | 'modal'
+  ) => {
+    if (!onSaveStudentPlacements || !targetStudentId) return;
+    const basePlacement = getStudentPlacement(programConfig, targetStudentId);
+    const updatedPlacement: InternStudentPlacement = {
+      ...basePlacement,
+      studentId: targetStudentId,
+      generalEvaluation: textValue.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (source === 'monitoring') setSavingGeneralEval(true);
+    else setSavingModalGeneralEval(true);
+    try {
+      await onSaveStudentPlacements({
+        [targetStudentId]: updatedPlacement,
+      });
+    } finally {
+      if (source === 'monitoring') setSavingGeneralEval(false);
+      else setSavingModalGeneralEval(false);
     }
   };
 
@@ -1269,6 +1385,70 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Catatan & Evaluasi Umum Pembimbing PKL (Otomatis + Editable untuk PDF Halaman 1) */}
+              <div className="bg-white border border-emerald-200 rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        Catatan &amp; Evaluasi Umum Pembimbing PKL — {activeMatrixStudent.nama}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          (activeMatrixPlacement.generalEvaluation || '').trim()
+                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                            : 'bg-sky-50 border border-sky-200 text-sky-800'
+                        }`}
+                      >
+                        {(activeMatrixPlacement.generalEvaluation || '').trim()
+                          ? 'Tersimpan di Database'
+                          : 'Teks Otomatis Siap Diedit'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                      Tampil langsung di Halaman 1 PDF LPJ Magang. Terisi otomatis dari progres jurnal, subbab, tilawah, &amp; mutabaah santri—dapat langsung diedit dan disimpan.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setGeneralEvalDraft(activeMatrixAutoEval)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Generate Otomatis</span>
+                    </button>
+                    {canManagePlacements && onSaveStudentPlacements && (
+                      <button
+                        type="button"
+                        disabled={savingGeneralEval || isBusy}
+                        onClick={() =>
+                          void handleSaveStudentGeneralEvaluation(
+                            activeMatrixStudent.id,
+                            generalEvalDraft,
+                            'monitoring'
+                          )
+                        }
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#0E2228] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Save className="w-3.5 h-3.5 text-[#1DF27A]" />
+                        <span>
+                          {savingGeneralEval ? 'Menyimpan...' : 'Simpan Evaluasi Umum'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  rows={3}
+                  disabled={!canManagePlacements}
+                  value={generalEvalDraft}
+                  onChange={(e) => setGeneralEvalDraft(e.target.value)}
+                  placeholder="Klik Generate Otomatis atau tulis evaluasi umum pembimbing PKL untuk santri ini..."
+                  className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#f4faf7]/70 border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 leading-relaxed disabled:bg-slate-100"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1667,6 +1847,67 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                 </button>
               </div>
             </form>
+
+            {/* Catatan & Evaluasi Umum Pembimbing PKL (Otomatis + Editable) */}
+            <div className="p-4 rounded-2xl border border-emerald-200 bg-[#f4faf7]/80 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-emerald-950">
+                    Catatan &amp; Evaluasi Umum Pembimbing PKL (Halaman 1 PDF)
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      (inspectedPlacement.generalEvaluation || '').trim()
+                        ? 'bg-white border border-emerald-300 text-emerald-800'
+                        : 'bg-sky-50 border border-sky-200 text-sky-800'
+                    }`}
+                  >
+                    {(inspectedPlacement.generalEvaluation || '').trim()
+                      ? 'Tersimpan'
+                      : 'Teks Otomatis'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalGeneralEvalDraft(inspectedAutoEval)}
+                  className="min-h-[36px] px-3 py-1 rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Generate Otomatis</span>
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                disabled={!canManagePlacements}
+                value={modalGeneralEvalDraft}
+                onChange={(e) => setModalGeneralEvalDraft(e.target.value)}
+                placeholder="Klik Generate Otomatis atau tulis evaluasi umum pembimbing PKL..."
+                className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/30 leading-relaxed disabled:bg-slate-100"
+              />
+              {canManagePlacements && onSaveStudentPlacements && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingModalGeneralEval || isBusy}
+                    onClick={() =>
+                      void handleSaveStudentGeneralEvaluation(
+                        inspectedStudent.id,
+                        modalGeneralEvalDraft,
+                        'modal'
+                      )
+                    }
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0E2228] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4 text-[#1DF27A]" />
+                    <span>
+                      {savingModalGeneralEval
+                        ? 'Menyimpan...'
+                        : 'Simpan Catatan Evaluasi Umum'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Date Selector & Full Admin/Guru Daily Journal Editor */}
             <div className="space-y-3.5">

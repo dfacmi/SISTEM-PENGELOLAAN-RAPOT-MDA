@@ -155,6 +155,7 @@ export interface InternStudentPlacement {
   divisionIds: string[];
   teamName?: string;
   customTarget?: string;
+  generalEvaluation?: string;
   completedJadwalIds?: string[];
   divisionNotes?: Record<string, string>;
   targetRealizations?: Record<string, InternTargetRealization>;

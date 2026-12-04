@@ -1526,6 +1526,7 @@ export async function executeDirectAppsScriptFallback<T>(
         (entry.divisionIds && entry.divisionIds.length > 0) ||
         entry.teamName ||
         entry.customTarget ||
+        entry.generalEvaluation ||
         (entry.completedJadwalIds && entry.completedJadwalIds.length > 0) ||
         (entry.divisionNotes && Object.keys(entry.divisionNotes).length > 0) ||
         (entry.targetRealizations && Object.keys(entry.targetRealizations).length > 0)

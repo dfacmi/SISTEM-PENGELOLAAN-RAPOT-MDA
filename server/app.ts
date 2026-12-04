@@ -2756,6 +2756,9 @@ export function createApiApp(): express.Express {
           const customTarget = entry.customTarget
             ? String(entry.customTarget).trim().slice(0, 400)
             : '';
+          const generalEvaluation = entry.generalEvaluation
+            ? String(entry.generalEvaluation).trim().slice(0, 700)
+            : '';
           const completedJadwalIds = Array.isArray(entry.completedJadwalIds)
             ? Array.from(
                 new Set(
@@ -2800,6 +2803,7 @@ export function createApiApp(): express.Express {
             divisionIds.length > 0 ||
             teamName ||
             customTarget ||
+            generalEvaluation ||
             completedJadwalIds.length > 0 ||
             Object.keys(divisionNotes).length > 0 ||
             Object.keys(targetRealizations).length > 0
@@ -2809,6 +2813,7 @@ export function createApiApp(): express.Express {
               divisionIds,
               ...(teamName ? { teamName } : {}),
               ...(customTarget ? { customTarget } : {}),
+              ...(generalEvaluation ? { generalEvaluation } : {}),
               ...(completedJadwalIds.length > 0 ? { completedJadwalIds } : {}),
               ...(Object.keys(divisionNotes).length > 0 ? { divisionNotes } : {}),
               ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),

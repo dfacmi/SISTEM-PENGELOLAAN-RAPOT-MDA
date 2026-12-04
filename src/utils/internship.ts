@@ -635,6 +635,7 @@ export function cloneStudentPlacements(
       divisionIds: Array.isArray(val.divisionIds) ? [...val.divisionIds] : [],
       teamName: val.teamName ? String(val.teamName) : '',
       customTarget: val.customTarget ? String(val.customTarget) : '',
+      generalEvaluation: val.generalEvaluation ? String(val.generalEvaluation) : '',
       completedJadwalIds: Array.isArray(val.completedJadwalIds)
         ? [...val.completedJadwalIds]
         : [],
@@ -970,6 +971,9 @@ export function normalizeInternProgram(
         : [];
       const teamName = entry.teamName ? String(entry.teamName).trim().slice(0, 80) : '';
       const customTarget = entry.customTarget ? String(entry.customTarget).trim().slice(0, 400) : '';
+      const generalEvaluation = entry.generalEvaluation
+        ? String(entry.generalEvaluation).trim().slice(0, 700)
+        : '';
       const completedJadwalIds = Array.isArray(entry.completedJadwalIds)
         ? Array.from(
             new Set(
@@ -1014,6 +1018,7 @@ export function normalizeInternProgram(
         divisionIds.length > 0 ||
         teamName ||
         customTarget ||
+        generalEvaluation ||
         completedJadwalIds.length > 0 ||
         Object.keys(divisionNotes).length > 0 ||
         Object.keys(targetRealizations).length > 0
@@ -1023,6 +1028,7 @@ export function normalizeInternProgram(
           divisionIds,
           ...(teamName ? { teamName } : {}),
           ...(customTarget ? { customTarget } : {}),
+          ...(generalEvaluation ? { generalEvaluation } : {}),
           ...(completedJadwalIds.length > 0 ? { completedJadwalIds } : {}),
           ...(Object.keys(divisionNotes).length > 0 ? { divisionNotes } : {}),
           ...(Object.keys(targetRealizations).length > 0 ? { targetRealizations } : {}),
@@ -1075,6 +1081,7 @@ export function getStudentPlacement(
     divisionIds: Array.isArray(existing.divisionIds) ? existing.divisionIds : [],
     teamName: existing.teamName || '',
     customTarget: existing.customTarget || '',
+    generalEvaluation: existing.generalEvaluation || '',
     completedJadwalIds: Array.isArray(existing.completedJadwalIds)
       ? existing.completedJadwalIds
       : [],
@@ -1208,6 +1215,34 @@ export function resolveStudentRelevantDivisions(
     effectiveScheduleLabel: groupConfig?.defaultScheduleLabel || '',
     targetDaysTotal,
   };
+}
+
+export function generateAutoGeneralEvaluation(params: {
+  studentName: string;
+  divisionNames: string[];
+  totalDays: number;
+  completedSubbabsCount: number;
+  tilawahHalaman: number;
+  trackerCompliancePct: number;
+}): string {
+  const cleanName = (params.studentName || 'Santri').trim();
+  const cleanDivs = params.divisionNames
+    .map((d) => String(d || '').trim())
+    .filter(Boolean);
+  const divisionPhrase =
+    cleanDivs.length > 0 ? cleanDivs.join(', ') : 'unit penempatan PKL';
+  const days = Math.max(0, Math.round(params.totalDays || 0));
+  const subbabs = Math.max(0, Math.round(params.completedSubbabsCount || 0));
+  const tilawahStr = Math.max(0, Number(params.tilawahHalaman || 0)).toLocaleString(
+    'id-ID',
+    { maximumFractionDigits: 1 }
+  );
+  const mutabaahPct = Math.max(
+    0,
+    Math.min(100, Math.round(params.trackerCompliancePct || 0))
+  );
+
+  return `Ananda ${cleanName} telah mengikuti program PKL pada ${divisionPhrase} dengan ${days} hari jurnal tercatat, menyelesaikan ${subbabs} subbab tugas, capaian tilawah ${tilawahStr} halaman, serta kepatuhan mutabaah ibadah & kebersihan sebesar ${mutabaahPct}%. Diharapkan terus menjaga amanah, ketelitian kerja, dan konsistensi ibadah hingga akhir masa PKL.`;
 }
 
 const SHEET_CELL_SLICE_CHARS = 44000;
