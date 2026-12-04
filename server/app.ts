@@ -1575,6 +1575,20 @@ export function createApiApp(): express.Express {
           templateConfig.internProgramConfig || currentDb.templateConfig?.internProgramConfig,
           DEFAULT_TEMPLATE_CONFIG.internProgramConfig
         ),
+        ttdScalePct: Number.isFinite(Number(templateConfig.ttdScalePct))
+          ? Math.max(60, Math.min(140, Math.round(Number(templateConfig.ttdScalePct))))
+          : currentDb.templateConfig?.ttdScalePct ?? 100,
+        stempelScalePct: Number.isFinite(Number(templateConfig.stempelScalePct))
+          ? Math.max(70, Math.min(130, Math.round(Number(templateConfig.stempelScalePct))))
+          : currentDb.templateConfig?.stempelScalePct ?? 100,
+        stempelUrl:
+          typeof templateConfig.stempelUrl === 'string'
+            ? templateConfig.stempelUrl
+            : currentDb.templateConfig?.stempelUrl || '',
+        stempelOnMudir:
+          typeof templateConfig.stempelOnMudir === 'boolean'
+            ? templateConfig.stempelOnMudir
+            : currentDb.templateConfig?.stempelOnMudir ?? true,
       };
       const nextDb =
         storage.mode === 'apps_script'

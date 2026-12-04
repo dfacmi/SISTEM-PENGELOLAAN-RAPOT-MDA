@@ -202,19 +202,222 @@ export async function processLogoImageToDataUrl(
   });
 }
 
+function clampByte(n: number): number {
+  return n < 0 ? 0 : n > 255 ? 255 : Math.round(n);
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  if (!dataUrl.startsWith('data:')) return null;
+  try {
+    const comma = dataUrl.indexOf(',');
+    const mime = dataUrl.slice(5, comma).split(';')[0] || 'image/png';
+    const bin = atob(dataUrl.slice(comma + 1));
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+function drawBoundedWorkingCanvas(
+  img: HTMLImageElement,
+  maxWorkingDim = 1100
+): HTMLCanvasElement | null {
+  const natW = Math.max(1, img.naturalWidth || img.width);
+  const natH = Math.max(1, img.naturalHeight || img.height);
+  const scale = Math.min(1, maxWorkingDim / Math.max(natW, natH));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas;
+}
+
 function cropAndCleanSignatureImage(
   img: HTMLImageElement,
-  maxWidth = 440
+  maxWidth = 460
 ): { dataUrl: string; blob: Blob | null } {
-  const srcW = Math.max(1, img.naturalWidth || img.width);
-  const srcH = Math.max(1, img.naturalHeight || img.height);
-  const srcCanvas = document.createElement('canvas');
-  srcCanvas.width = srcW;
-  srcCanvas.height = srcH;
+  const srcCanvas = drawBoundedWorkingCanvas(img, 1100);
+  if (!srcCanvas) return { dataUrl: '', blob: null };
+  const srcW = srcCanvas.width;
+  const srcH = srcCanvas.height;
   const srcCtx = srcCanvas.getContext('2d');
   if (!srcCtx) return { dataUrl: '', blob: null };
 
-  srcCtx.drawImage(img, 0, 0, srcW, srcH);
+  let minX = srcW;
+  let minY = srcH;
+  let maxX = 0;
+  let maxY = 0;
+  let hasInk = false;
+
+  try {
+    const imgData = srcCtx.getImageData(0, 0, srcW, srcH);
+    const data = imgData.data;
+    const totalPixels = srcW * srcH;
+
+    // Detect background paper brightness from border/neutral pixels
+    let transparentPixels = 0;
+    let neutralSum = 0;
+    let neutralCount = 0;
+    const step = Math.max(1, Math.floor(totalPixels / 6000));
+    for (let p = 0; p < totalPixels; p += step) {
+      const idx = p * 4;
+      const a = data[idx + 3];
+      if (a <= 20) {
+        transparentPixels++;
+        continue;
+      }
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (chroma < 30 && luma > 165) {
+        neutralSum += luma;
+        neutralCount++;
+      }
+    }
+
+    const hasTransparentBg = transparentPixels > Math.max(10, (totalPixels / step) * 0.12);
+    const estimatedPaperLuma =
+      !hasTransparentBg && neutralCount > 20
+        ? Math.max(195, Math.min(248, neutralSum / neutralCount))
+        : 234;
+
+    const cutoffClear = estimatedPaperLuma - 10;
+    const cutoffFeather = estimatedPaperLuma - 30;
+
+    for (let y = 0; y < srcH; y++) {
+      for (let x = 0; x < srcW; x++) {
+        const idx = (y * srcW + x) * 4;
+        const a = data[idx + 3];
+        if (a <= 15) {
+          data[idx + 3] = 0;
+          continue;
+        }
+
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const chroma = maxC - minC;
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        // Clear light paper or shadow background smoothly
+        if (chroma < 32 && luma >= cutoffFeather) {
+          if (luma >= cutoffClear) {
+            data[idx + 3] = 0;
+            continue;
+          }
+          const edgeAlpha = (cutoffClear - luma) / Math.max(1, cutoffClear - cutoffFeather);
+          const nextA = clampByte(a * Math.pow(edgeAlpha, 0.8));
+          if (nextA <= 22) {
+            data[idx + 3] = 0;
+            continue;
+          }
+          data[idx] = 18;
+          data[idx + 1] = 28;
+          data[idx + 2] = 42;
+          data[idx + 3] = nextA;
+          hasInk = true;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          continue;
+        }
+
+        // Enhance ink stroke darkness & opacity contrast
+        if (chroma < 42) {
+          const darkness = Math.max(
+            0,
+            Math.min(1, (estimatedPaperLuma - luma) / Math.max(50, estimatedPaperLuma - 28))
+          );
+          const boosted = Math.pow(darkness, 0.58);
+          const inkShade = Math.round(10 + (1 - boosted) * 28);
+          data[idx] = inkShade;
+          data[idx + 1] = inkShade + 4;
+          data[idx + 2] = inkShade + 12;
+          data[idx + 3] = clampByte((a / 255) * Math.min(1, boosted * 1.42) * 255);
+        } else {
+          // Preserve colored pen ink (e.g. blue ballpoint) while deepening stroke contrast
+          data[idx] = clampByte(r * 0.78);
+          data[idx + 1] = clampByte(g * 0.78);
+          data[idx + 2] = clampByte(b * 0.85);
+          data[idx + 3] = clampByte(a * 1.25);
+        }
+
+        if (data[idx + 3] > 28) {
+          hasInk = true;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (hasInk) {
+      srcCtx.putImageData(imgData, 0, 0);
+    }
+  } catch {
+    hasInk = false;
+  }
+
+  const pad = hasInk ? Math.max(3, Math.round(Math.max(maxX - minX, maxY - minY) * 0.03)) : 0;
+  const cropX = hasInk ? Math.max(0, minX - pad) : 0;
+  const cropY = hasInk ? Math.max(0, minY - pad) : 0;
+  const cropW = hasInk ? Math.min(srcW - cropX, maxX - minX + 1 + pad * 2) : srcW;
+  const cropH = hasInk ? Math.min(srcH - cropY, maxY - minY + 1 + pad * 2) : srcH;
+
+  const targetDims = [maxWidth, 380, 300, 240, 180];
+  let finalOut = '';
+
+  for (const dim of targetDims) {
+    const scale = Math.min(1, dim / Math.max(cropW, cropH));
+    const outW = Math.max(1, Math.round(cropW * scale));
+    const outH = Math.max(1, Math.round(cropH * scale));
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const outCtx = outCanvas.getContext('2d');
+    if (!outCtx) continue;
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = 'high';
+    outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+    const pngCandidate = outCanvas.toDataURL('image/png');
+    finalOut = pngCandidate;
+    outCanvas.width = 0;
+    outCanvas.height = 0;
+    if (pngCandidate.length <= 42000) {
+      break;
+    }
+  }
+
+  srcCanvas.width = 0;
+  srcCanvas.height = 0;
+
+  return { dataUrl: finalOut, blob: dataUrlToBlob(finalOut) };
+}
+
+function cropAndCleanStampImage(
+  img: HTMLImageElement,
+  maxWidth = 380
+): { dataUrl: string; blob: Blob | null } {
+  const srcCanvas = drawBoundedWorkingCanvas(img, 960);
+  if (!srcCanvas) return { dataUrl: '', blob: null };
+  const srcW = srcCanvas.width;
+  const srcH = srcCanvas.height;
+  const srcCtx = srcCanvas.getContext('2d');
+  if (!srcCtx) return { dataUrl: '', blob: null };
 
   let minX = srcW;
   let minY = srcH;
@@ -229,22 +432,50 @@ function cropAndCleanSignatureImage(
     for (let y = 0; y < srcH; y++) {
       for (let x = 0; x < srcW; x++) {
         const idx = (y * srcW + x) * 4;
+        const a = data[idx + 3];
+        if (a <= 15) {
+          data[idx + 3] = 0;
+          continue;
+        }
         const r = data[idx];
         const g = data[idx + 1];
         const b = data[idx + 2];
-        const a = data[idx + 3];
-        if (a <= 20) continue;
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const chroma = maxC - minC;
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        const isNearWhite = r > 228 && g > 228 && b > 228;
-        if (!isNearWhite) {
+        // Remove near-white/gray paper background while keeping colored stamp ink intact
+        if (chroma < 28 && luma > 205) {
+          if (luma >= 224) {
+            data[idx + 3] = 0;
+            continue;
+          }
+          const edgeAlpha = (224 - luma) / 19;
+          const nextA = clampByte(a * edgeAlpha);
+          if (nextA <= 20) {
+            data[idx + 3] = 0;
+            continue;
+          }
+          data[idx + 3] = nextA;
+        } else {
+          // Slightly boost stamp ink saturation & contrast so stamp stays vivid over signatures
+          const boost = 1.18;
+          const dr = clampByte((luma + (r - luma) * boost) * 0.92);
+          const dg = clampByte((luma + (g - luma) * boost) * 0.92);
+          const db = clampByte((luma + (b - luma) * boost) * 0.92);
+          data[idx] = dr;
+          data[idx + 1] = dg;
+          data[idx + 2] = db;
+          data[idx + 3] = clampByte(a * 1.15);
+        }
+
+        if (data[idx + 3] > 24) {
           hasInk = true;
           if (x < minX) minX = x;
           if (x > maxX) maxX = x;
           if (y < minY) minY = y;
           if (y > maxY) maxY = y;
-        } else {
-          // Make near-white paper background transparent for clean blending
-          data[idx + 3] = 0;
         }
       }
     }
@@ -256,15 +487,14 @@ function cropAndCleanSignatureImage(
     hasInk = false;
   }
 
-  const pad = hasInk ? Math.max(4, Math.round(Math.max(maxX - minX, maxY - minY) * 0.04)) : 0;
+  const pad = hasInk ? Math.max(3, Math.round(Math.max(maxX - minX, maxY - minY) * 0.03)) : 0;
   const cropX = hasInk ? Math.max(0, minX - pad) : 0;
   const cropY = hasInk ? Math.max(0, minY - pad) : 0;
   const cropW = hasInk ? Math.min(srcW - cropX, maxX - minX + 1 + pad * 2) : srcW;
   const cropH = hasInk ? Math.min(srcH - cropY, maxY - minY + 1 + pad * 2) : srcH;
 
-  const targetDims = [maxWidth, 340, 260, 200];
+  const targetDims = [maxWidth, 320, 260, 210];
   let finalOut = '';
-  let finalCanvas: HTMLCanvasElement | null = null;
 
   for (const dim of targetDims) {
     const scale = Math.min(1, dim / Math.max(cropW, cropH));
@@ -278,44 +508,48 @@ function cropAndCleanSignatureImage(
     outCtx.imageSmoothingEnabled = true;
     outCtx.imageSmoothingQuality = 'high';
     outCtx.drawImage(srcCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
-    finalOut = outCanvas.toDataURL('image/png');
-    finalCanvas = outCanvas;
-    if (finalOut.length <= 42000) {
+
+    const pngOut = outCanvas.toDataURL('image/png');
+    if (pngOut.length <= 42000) {
+      finalOut = pngOut;
+      outCanvas.width = 0;
+      outCanvas.height = 0;
+      break;
+    }
+
+    // Try transparent WebP when stamp colors make PNG larger than 42k chars
+    let matchedWebp = '';
+    for (const q of [0.88, 0.78, 0.68]) {
+      const webpOut = outCanvas.toDataURL('image/webp', q);
+      if (webpOut.startsWith('data:image/webp') && webpOut.length <= 42000) {
+        matchedWebp = webpOut;
+        break;
+      }
+      if (!finalOut || webpOut.length < finalOut.length) {
+        finalOut = webpOut.startsWith('data:image/webp') ? webpOut : pngOut;
+      }
+    }
+    outCanvas.width = 0;
+    outCanvas.height = 0;
+    if (matchedWebp) {
+      finalOut = matchedWebp;
       break;
     }
   }
 
-  let blob: Blob | null = null;
-  if (finalOut.startsWith('data:')) {
-    try {
-      const comma = finalOut.indexOf(',');
-      const mime = finalOut.slice(5, comma).split(';')[0] || 'image/png';
-      const bin = atob(finalOut.slice(comma + 1));
-      const arr = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-      blob = new Blob([arr], { type: mime });
-    } catch {
-      blob = null;
-    }
-  }
-
-  if (finalCanvas) {
-    finalCanvas.width = 0;
-    finalCanvas.height = 0;
-  }
   srcCanvas.width = 0;
   srcCanvas.height = 0;
 
-  return { dataUrl: finalOut, blob };
+  return { dataUrl: finalOut, blob: dataUrlToBlob(finalOut) };
 }
 
 /**
- * Crops excess transparent/white-paper margins around a signature file and removes
- * light paper background so the signature fills its column cleanly.
+ * Crops excess transparent/white-paper margins around a signature file, removes
+ * light paper background, and boosts ink stroke clarity.
  */
 export async function processSignatureImageToDataUrl(
   file: File,
-  maxWidth = 440
+  maxWidth = 460
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -328,7 +562,7 @@ export async function processSignatureImageToDataUrl(
         const croppedFile =
           blob && dataUrl
             ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '_ttd.png', {
-                type: 'image/png',
+                type: blob.type || 'image/png',
               })
             : null;
         resolve({ dataUrl, croppedFile });
@@ -340,41 +574,71 @@ export async function processSignatureImageToDataUrl(
 }
 
 /**
- * Auto-trims white/transparent margins on an already uploaded signature URL or DataURL.
+ * Auto-trims transparent/paper borders on an institution stamp while preserving stamp ink colors.
+ */
+export async function processStampImageToDataUrl(
+  file: File,
+  maxWidth = 380
+): Promise<{ dataUrl: string; croppedFile: File | null }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file stempel.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar stempel tidak didukung.'));
+      img.onload = () => {
+        const { dataUrl, blob } = cropAndCleanStampImage(img, maxWidth);
+        const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
+        const croppedFile =
+          blob && dataUrl
+            ? new File([blob], file.name.replace(/\.[^.]+$/, '') + `_stempel.${ext}`, {
+                type: blob.type || 'image/png',
+              })
+            : null;
+        resolve({ dataUrl, croppedFile });
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function fetchImageAsDataUrl(cleanUrl: string): Promise<string> {
+  if (!/^https?:\/\//i.test(cleanUrl)) return cleanUrl;
+  let res: Response | null = null;
+  try {
+    res = await fetch(`/api/image-proxy?url=${encodeURIComponent(cleanUrl)}`);
+    if (!res.ok) res = null;
+  } catch {
+    res = null;
+  }
+  if (!res) {
+    res = await fetch(cleanUrl, { mode: 'cors' });
+  }
+  if (!res.ok) {
+    throw new Error('Gagal memuat gambar.');
+  }
+  const blob = await res.blob();
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('Gagal membaca gambar.'));
+    r.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Auto-trims white/transparent margins & sharpens ink on an already uploaded signature URL or DataURL.
  */
 export async function trimSignatureSourceToDataUrl(
   rawUrl: string,
-  maxWidth = 440
+  maxWidth = 460
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   const cleanUrl = normalizeDisplayImageUrl(rawUrl);
   if (!cleanUrl) {
     throw new Error('URL tanda tangan masih kosong.');
   }
-
-  let dataSrc = cleanUrl;
-  if (/^https?:\/\//i.test(cleanUrl)) {
-    let res: Response | null = null;
-    try {
-      res = await fetch(`/api/image-proxy?url=${encodeURIComponent(cleanUrl)}`);
-      if (!res.ok) res = null;
-    } catch {
-      res = null;
-    }
-    if (!res) {
-      res = await fetch(cleanUrl, { mode: 'cors' });
-    }
-    if (!res.ok) {
-      throw new Error('Gagal memuat gambar tanda tangan untuk dirapikan.');
-    }
-    const blob = await res.blob();
-    dataSrc = await new Promise<string>((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result || ''));
-      r.onerror = () => reject(new Error('Gagal membaca gambar tanda tangan.'));
-      r.readAsDataURL(blob);
-    });
-  }
-
+  const dataSrc = await fetchImageAsDataUrl(cleanUrl);
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onerror = () => reject(new Error('Gambar tanda tangan tidak dapat diproses.'));
@@ -389,6 +653,74 @@ export async function trimSignatureSourceToDataUrl(
     };
     img.src = dataSrc;
   });
+}
+
+/**
+ * Auto-trims margins & clears paper background on an already uploaded stamp URL or DataURL.
+ */
+export async function trimStampSourceToDataUrl(
+  rawUrl: string,
+  maxWidth = 380
+): Promise<{ dataUrl: string; croppedFile: File | null }> {
+  const cleanUrl = normalizeDisplayImageUrl(rawUrl);
+  if (!cleanUrl) {
+    throw new Error('URL stempel masih kosong.');
+  }
+  const dataSrc = await fetchImageAsDataUrl(cleanUrl);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Gambar stempel tidak dapat diproses.'));
+    img.onload = () => {
+      const { dataUrl, blob } = cropAndCleanStampImage(img, maxWidth);
+      if (!dataUrl) {
+        reject(new Error('Tidak dapat merapikan gambar stempel.'));
+        return;
+      }
+      const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
+      const croppedFile = blob
+        ? new File([blob], `stempel_trimmed.${ext}`, { type: blob.type || 'image/png' })
+        : null;
+      resolve({ dataUrl, croppedFile });
+    };
+    img.src = dataSrc;
+  });
+}
+
+const enhancedImageCache = new Map<string, Promise<string>>();
+
+/**
+ * Cached render-time enhancement fallback so legacy/external signature and stamp URLs
+ * always render tightly cropped, background-cleaned, and contrast-sharpened in Web & PDF.
+ */
+export function enhanceAssetSourceCached(
+  rawUrl: string | undefined | null,
+  mode: 'signature' | 'stamp' = 'signature',
+  maxWidth = 460
+): Promise<string> {
+  const cleanUrl = normalizeDisplayImageUrl(rawUrl);
+  if (!cleanUrl) return Promise.resolve('');
+  const cacheKey = `${mode}:${maxWidth}:${cleanUrl}`;
+  const existing = enhancedImageCache.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const res =
+        mode === 'stamp'
+          ? await trimStampSourceToDataUrl(cleanUrl, maxWidth)
+          : await trimSignatureSourceToDataUrl(cleanUrl, maxWidth);
+      return res.dataUrl || cleanUrl;
+    } catch {
+      return cleanUrl;
+    }
+  })();
+
+  if (enhancedImageCache.size > 60) {
+    const firstKey = enhancedImageCache.keys().next().value;
+    if (firstKey) enhancedImageCache.delete(firstKey);
+  }
+  enhancedImageCache.set(cacheKey, task);
+  return task;
 }
 
 function estimateDataUrlBinaryBytes(dataUrl: string): number {

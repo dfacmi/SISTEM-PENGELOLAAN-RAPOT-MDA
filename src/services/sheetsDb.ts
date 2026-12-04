@@ -173,6 +173,11 @@ export async function prepareDbForSheets(
         templateConfig.coverPhotoUrl,
         'mda_cover_photo'
       ),
+      stempelUrl: await resolveAssetForSheet(
+        accessToken,
+        templateConfig.stempelUrl || '',
+        'mda_stempel_resmi'
+      ),
     };
   }
 
@@ -1006,6 +1011,18 @@ export async function loadDatabaseFromSheet(
         } catch {
           // keep default
         }
+      } else if (key === 'ttdScalePct') {
+        const num = Number(r[1]);
+        if (Number.isFinite(num)) {
+          templateConfig.ttdScalePct = Math.max(60, Math.min(140, Math.round(num)));
+        }
+      } else if (key === 'stempelScalePct') {
+        const num = Number(r[1]);
+        if (Number.isFinite(num)) {
+          templateConfig.stempelScalePct = Math.max(70, Math.min(130, Math.round(num)));
+        }
+      } else if (key === 'stempelOnMudir') {
+        templateConfig.stempelOnMudir = String(r[1]).trim().toLowerCase() !== 'false';
       } else {
         (templateConfig as any)[key] = String(r[1]);
       }

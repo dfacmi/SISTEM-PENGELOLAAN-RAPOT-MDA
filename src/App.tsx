@@ -1459,6 +1459,85 @@ export default function App() {
     });
   };
 
+  const handleSaveSignatureSettings = async ({
+    templateConfig,
+    periods: nextPeriods,
+    teachers: nextTeachers,
+  }: {
+    templateConfig: BrandingTemplateConfig;
+    periods: AcademicPeriod[];
+    teachers: TeacherClass[];
+  }) => {
+    if (previewSampleMode) {
+      setDb((prev) => ({
+        ...prev,
+        templateConfig,
+        periods: nextPeriods,
+        teachers: nextTeachers,
+      }));
+      showToast('ok', 'Pengaturan TTD, stempel & skala diperbarui di mode pratinjau.');
+      return;
+    }
+
+    const changedPeriods = nextPeriods.filter((n) => {
+      const prev = db.periods.find((old) => old.id === n.id);
+      return !prev || JSON.stringify(prev) !== JSON.stringify(n);
+    });
+    const changedTeachers = nextTeachers.filter((n) => {
+      const prev = db.teachers.find((old) => old.id === n.id);
+      return !prev || JSON.stringify(prev) !== JSON.stringify(n);
+    });
+    const templateChanged =
+      JSON.stringify(templateConfig) !== JSON.stringify(db.templateConfig);
+
+    if (
+      changedPeriods.length === 0 &&
+      changedTeachers.length === 0 &&
+      !templateChanged
+    ) {
+      showToast('ok', 'Pengaturan TTD & stempel sudah mutakhir.');
+      return;
+    }
+
+    if (!ensureOnlineForWrite()) return;
+    setIsSyncing(true);
+    setSyncState('saving');
+    try {
+      const sheetId = db.spreadsheetId || preferredSheetId;
+      let latestDb = db;
+      for (const p of changedPeriods) {
+        const res = await upsertPeriodOnServer({
+          period: p,
+          spreadsheetId: sheetId,
+        });
+        latestDb = res.data;
+      }
+      for (const t of changedTeachers) {
+        const res = await upsertTeacherOnServer({
+          teacher: t,
+          spreadsheetId: sheetId,
+        });
+        latestDb = res.data;
+      }
+      if (templateChanged) {
+        const res = await saveTemplateOnServer({
+          templateConfig,
+          spreadsheetId: sheetId,
+        });
+        latestDb = res.data;
+        setPublicTemplateConfig(templateConfig);
+      }
+      applyServerDatabase(latestDb);
+      setSyncState('saved');
+      showToast('ok', 'Tanda tangan, stempel & skala e-Rapor berhasil disimpan ke Google Sheets.');
+    } catch (err: any) {
+      setSyncState('error');
+      showToast('err', err.message || 'Gagal menyimpan tanda tangan & stempel.');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const handleSaveInternProfile = async (profile: InternProfile): Promise<boolean> => {
     if (previewSampleMode) {
       setDb((prev) => {
@@ -3653,13 +3732,17 @@ export default function App() {
           {activeNav === 'template' && effectiveRole === 'admin' && (
             <TemplateSettingsView
               config={tpl}
+              periods={db.periods}
+              teachers={db.teachers}
               isGoogleConnected={
                 Boolean(
                   serverHealth?.serviceAccountConfigured ||
                     serverHealth?.appsScriptConfigured
                 )
               }
+              isBusy={isSyncing}
               onSaveConfig={handleSaveTemplateConfig}
+              onSaveSignatureSettings={handleSaveSignatureSettings}
               onUploadAssetToDrive={async (file) => {
                 const res = await handleUploadToDrive(file);
                 return res ? res.url : null;

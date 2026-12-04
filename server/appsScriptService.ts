@@ -138,6 +138,22 @@ function normalizeDatabasePayload(
       !Array.isArray(rawTpl.subjectGradeWeights)
         ? rawTpl.subjectGradeWeights
         : DEFAULT_TEMPLATE_CONFIG.subjectGradeWeights,
+    ttdScalePct: Number.isFinite(Number(rawTpl.ttdScalePct))
+      ? Math.max(60, Math.min(140, Math.round(Number(rawTpl.ttdScalePct))))
+      : DEFAULT_TEMPLATE_CONFIG.ttdScalePct ?? 100,
+    stempelScalePct: Number.isFinite(Number(rawTpl.stempelScalePct))
+      ? Math.max(70, Math.min(130, Math.round(Number(rawTpl.stempelScalePct))))
+      : DEFAULT_TEMPLATE_CONFIG.stempelScalePct ?? 100,
+    stempelUrl:
+      typeof rawTpl.stempelUrl === 'string'
+        ? rawTpl.stempelUrl
+        : DEFAULT_TEMPLATE_CONFIG.stempelUrl || '',
+    stempelOnMudir:
+      typeof rawTpl.stempelOnMudir === 'boolean'
+        ? rawTpl.stempelOnMudir
+        : typeof rawTpl.stempelOnMudir === 'string'
+          ? String(rawTpl.stempelOnMudir).trim().toLowerCase() !== 'false'
+          : DEFAULT_TEMPLATE_CONFIG.stempelOnMudir ?? true,
   };
 
   const rawProfiles = Array.isArray(d.internProfiles) ? (d.internProfiles as InternProfile[]) : [];

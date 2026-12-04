@@ -1,18 +1,44 @@
-import React, { useEffect, useState } from 'react';
-import { FileText, LayoutTemplate, Palette, RotateCcw, Save, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  FileText,
+  LayoutTemplate,
+  Palette,
+  PenTool,
+  RotateCcw,
+  Save,
+  Stamp,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { DEFAULT_TEMPLATE_CONFIG } from '../data/seedData';
-import { BrandingTemplateConfig, MdaAccentTheme } from '../types/mda';
+import {
+  AcademicPeriod,
+  BrandingTemplateConfig,
+  MdaAccentTheme,
+  TeacherClass,
+} from '../types/mda';
 import {
   compressImageToDataUrl,
   processLogoImageToDataUrl,
+  processSignatureImageToDataUrl,
+  processStampImageToDataUrl,
 } from '../utils/imageHelper';
+import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { MdaLogo } from './MdaLogo';
 
 interface TemplateSettingsViewProps {
   config: BrandingTemplateConfig;
+  periods?: AcademicPeriod[];
+  teachers?: TeacherClass[];
   isGoogleConnected: boolean;
-  initialTab?: 'tampilan' | 'narasi' | 'rapor';
+  isBusy?: boolean;
+  initialTab?: 'tampilan' | 'narasi' | 'rapor' | 'ttd';
   onSaveConfig: (next: BrandingTemplateConfig) => void;
+  onSaveSignatureSettings?: (payload: {
+    templateConfig: BrandingTemplateConfig;
+    periods: AcademicPeriod[];
+    teachers: TeacherClass[];
+  }) => Promise<void> | void;
   onUploadAssetToDrive: (file: File) => Promise<string | null>;
 }
 
@@ -44,17 +70,35 @@ const THEME_OPTIONS: {
 
 export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
   config,
+  periods = [],
+  teachers = [],
   isGoogleConnected,
+  isBusy = false,
   initialTab = 'narasi',
   onSaveConfig,
+  onSaveSignatureSettings,
   onUploadAssetToDrive,
 }) => {
-  const [activeTab, setActiveTab] = useState<'tampilan' | 'narasi' | 'rapor'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'tampilan' | 'narasi' | 'rapor' | 'ttd'>(initialTab);
   const [draft, setDraft] = useState<BrandingTemplateConfig>({
     ...DEFAULT_TEMPLATE_CONFIG,
     ...config,
   });
-  const [uploadingField, setUploadingField] = useState<'cover' | 'logo' | null>(null);
+  const [draftPeriods, setDraftPeriods] = useState<AcademicPeriod[]>(periods);
+  const [draftTeachers, setDraftTeachers] = useState<TeacherClass[]>(teachers);
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>(() => {
+    const active = periods.find((p) => p.isActive) || periods[0];
+    return active?.id || '';
+  });
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(() => {
+    const wali =
+      teachers.find((t) => t.role === 'guru' || /wali/i.test(t.jabatan)) || teachers[0];
+    return wali?.id || '';
+  });
+  const [uploadingField, setUploadingField] = useState<
+    'cover' | 'logo' | 'mudir' | 'kepala' | 'wali' | 'stempel' | null
+  >(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft({
@@ -63,6 +107,50 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
     });
   }, [config]);
 
+  useEffect(() => {
+    setDraftPeriods(periods);
+    if (periods.length > 0 && !periods.some((p) => p.id === selectedPeriodId)) {
+      const active = periods.find((p) => p.isActive) || periods[0];
+      setSelectedPeriodId(active?.id || '');
+    }
+  }, [periods, selectedPeriodId]);
+
+  useEffect(() => {
+    setDraftTeachers(teachers);
+    if (teachers.length > 0 && !teachers.some((t) => t.id === selectedTeacherId)) {
+      const wali =
+        teachers.find((t) => t.role === 'guru' || /wali/i.test(t.jabatan)) || teachers[0];
+      setSelectedTeacherId(wali?.id || '');
+    }
+  }, [teachers, selectedTeacherId]);
+
+  const activePeriod = useMemo(
+    () =>
+      draftPeriods.find((p) => p.id === selectedPeriodId) ||
+      draftPeriods.find((p) => p.isActive) ||
+      draftPeriods[0],
+    [draftPeriods, selectedPeriodId]
+  );
+
+  const selectedTeacher = useMemo(
+    () => draftTeachers.find((t) => t.id === selectedTeacherId) || draftTeachers[0],
+    [draftTeachers, selectedTeacherId]
+  );
+
+  const ttdScalePct = Math.max(60, Math.min(140, Math.round(Number(draft.ttdScalePct ?? 100))));
+  const stempelScalePct = Math.max(
+    70,
+    Math.min(130, Math.round(Number(draft.stempelScalePct ?? 100)))
+  );
+  const stempelOnMudir = draft.stempelOnMudir !== false;
+
+  const hasPeriodOrTeacherChanges = useMemo(
+    () =>
+      JSON.stringify(draftPeriods) !== JSON.stringify(periods) ||
+      JSON.stringify(draftTeachers) !== JSON.stringify(teachers),
+    [draftPeriods, periods, draftTeachers, teachers]
+  );
+
   const handleImagePick = async (
     field: 'cover' | 'logo',
     e: React.ChangeEvent<HTMLInputElement>
@@ -70,6 +158,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingField(field);
+    setUploadNotice(null);
     try {
       let url: string | null = null;
       if (isGoogleConnected) {
@@ -90,6 +179,78 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
       setUploadingField(null);
       e.target.value = '';
     }
+  };
+
+  const handleSignatureAssetPick = async (
+    target: 'mudir' | 'kepala' | 'wali' | 'stempel',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingField(target);
+    setUploadNotice(null);
+    try {
+      const processed =
+        target === 'stempel'
+          ? await processStampImageToDataUrl(file, 380)
+          : await processSignatureImageToDataUrl(file, 460);
+      const dataUrl = processed.dataUrl;
+      if (!dataUrl) {
+        setUploadNotice('Gambar tidak dapat diproses. Coba pilih file PNG atau JPG yang jelas.');
+        return;
+      }
+
+      if (target === 'stempel') {
+        setDraft((prev) => ({ ...prev, stempelUrl: dataUrl }));
+      } else if (target === 'mudir' && activePeriod) {
+        setDraftPeriods((prev) =>
+          prev.map((p) => (p.id === activePeriod.id ? { ...p, ttdMudirUrl: dataUrl } : p))
+        );
+      } else if (target === 'kepala' && activePeriod) {
+        setDraftPeriods((prev) =>
+          prev.map((p) => (p.id === activePeriod.id ? { ...p, ttdKepalaUnitUrl: dataUrl } : p))
+        );
+      } else if (target === 'wali' && selectedTeacher) {
+        setDraftTeachers((prev) =>
+          prev.map((t) => (t.id === selectedTeacher.id ? { ...t, ttdUrl: dataUrl } : t))
+        );
+      }
+    } catch (err: any) {
+      setUploadNotice(err?.message || 'Gagal memproses gambar.');
+    } finally {
+      setUploadingField(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveSignatureAsset = (target: 'mudir' | 'kepala' | 'wali' | 'stempel') => {
+    if (target === 'stempel') {
+      setDraft((prev) => ({ ...prev, stempelUrl: '' }));
+    } else if (target === 'mudir' && activePeriod) {
+      setDraftPeriods((prev) =>
+        prev.map((p) => (p.id === activePeriod.id ? { ...p, ttdMudirUrl: '' } : p))
+      );
+    } else if (target === 'kepala' && activePeriod) {
+      setDraftPeriods((prev) =>
+        prev.map((p) => (p.id === activePeriod.id ? { ...p, ttdKepalaUnitUrl: '' } : p))
+      );
+    } else if (target === 'wali' && selectedTeacher) {
+      setDraftTeachers((prev) =>
+        prev.map((t) => (t.id === selectedTeacher.id ? { ...t, ttdUrl: '' } : t))
+      );
+    }
+  };
+
+  const handleSaveAll = () => {
+    if ((activeTab === 'ttd' || hasPeriodOrTeacherChanges) && onSaveSignatureSettings) {
+      void onSaveSignatureSettings({
+        templateConfig: draft,
+        periods: draftPeriods,
+        teachers: draftTeachers,
+      });
+      return;
+    }
+    onSaveConfig(draft);
   };
 
   const selectedTheme =
@@ -120,19 +281,25 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setDraft({ ...DEFAULT_TEMPLATE_CONFIG })}
-            className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-semibold"
+            disabled={isBusy}
+            onClick={() => {
+              setDraft({ ...DEFAULT_TEMPLATE_CONFIG });
+              setDraftPeriods(periods);
+              setDraftTeachers(teachers);
+            }}
+            className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-semibold disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Reset Default</span>
           </button>
           <button
             type="button"
-            onClick={() => onSaveConfig(draft)}
-            className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-sm font-semibold"
+            disabled={isBusy}
+            onClick={handleSaveAll}
+            className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-sm font-semibold disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Save className="w-4 h-4" />
-            <span>Simpan Perubahan</span>
+            <span>{isBusy ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
           </button>
         </div>
       </div>
@@ -174,6 +341,18 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
         >
           <Palette className="w-4 h-4" />
           <span>Tema Warna, Logo &amp; Foto Cover</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ttd')}
+          className={`shrink-0 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
+            activeTab === 'ttd'
+              ? 'bg-emerald-600 text-white'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <PenTool className="w-4 h-4" />
+          <span>Tanda Tangan &amp; Stempel e-Rapor</span>
         </button>
       </div>
 
@@ -719,6 +898,558 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                 <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
                   Logo resmi MDA sudah tertanam permanen. Kosongkan kolom ini agar logo asli tampil konsisten di semua tautan &amp; perangkat.
                 </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: TANDA TANGAN & STEMPEL E-RAPOR */}
+      {activeTab === 'ttd' && (
+        <div className="space-y-6 min-w-0">
+          {/* Control Header + Live Preview Panel */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-5 min-w-0">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div className="min-w-0">
+                <h3 className="font-display font-bold text-slate-900 text-base sm:text-lg">
+                  Kolom Tanda Tangan Resmi e-Rapor (Auto-Crop &amp; Skala Optimal)
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1 leading-relaxed">
+                  Setiap gambar tanda tangan dan stempel yang diunggah otomatis dipangkas ruang kosongnya, dibersihkan latar kertasnya, dan dipertajam tintanya agar tampil besar, tegas, dan proporsional pada e-Rapor Web maupun ekspor PDF.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleSaveAll}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{isBusy ? 'Menyimpan...' : 'Simpan TTD & Stempel'}</span>
+              </button>
+            </div>
+
+            {uploadNotice && (
+              <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-medium text-rose-700">
+                {uploadNotice}
+              </div>
+            )}
+
+            {/* Signature Size Preset & Fine Slider */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900">
+                    Skala Ukuran Tanda Tangan di PDF &amp; Rapor
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Default <span className="font-semibold text-emerald-700">100% (Besar / Optimal)</span> mengisi ~75–80% tinggi kotak pengesahan seperti standar dokumen resmi.
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {[
+                    { pct: 85, label: 'Sedang (85%)' },
+                    { pct: 100, label: 'Besar / Optimal (100%)' },
+                    { pct: 120, label: 'Ekstra Besar (120%)' },
+                  ].map((preset) => {
+                    const active = ttdScalePct === preset.pct;
+                    return (
+                      <button
+                        key={preset.pct}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({ ...prev, ttdScalePct: preset.pct }))
+                        }
+                        className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                          active
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2 border-t border-slate-200/80">
+                <label
+                  htmlFor="ttd-scale-slider"
+                  className="text-xs sm:text-sm font-semibold text-slate-700 whitespace-nowrap shrink-0"
+                >
+                  Penyesuaian Halus:
+                </label>
+                <input
+                  id="ttd-scale-slider"
+                  type="range"
+                  min={60}
+                  max={140}
+                  step={1}
+                  value={ttdScalePct}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      ttdScalePct: Number(e.target.value) || 100,
+                    }))
+                  }
+                  className="w-full flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+                />
+                <span className="text-sm font-bold text-emerald-700 tabular-nums w-14 sm:text-right shrink-0">
+                  {ttdScalePct}%
+                </span>
+              </div>
+            </div>
+
+            {/* Live 3-Column Approval Table Preview */}
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs sm:text-sm font-bold text-slate-900">
+                  Pratinjau Langsung Kolom Pengesahan PDF Rapor
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {draftPeriods.length > 1 && (
+                    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto max-w-full">
+                      {draftPeriods.map((p) => {
+                        const active = p.id === activePeriod?.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setSelectedPeriodId(p.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                              active
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {p.semester} {p.tahunAkademik}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {draftPeriods.length === 1 && activePeriod && (
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      Periode {activePeriod.semester} · {activePeriod.tahunAkademik}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {(() => {
+                const factor = ttdScalePct / 100;
+                const stampFactor = stempelScalePct / 100;
+                const boxHeightPx = Math.round(78 * Math.max(0.85, Math.min(1.24, factor)));
+                const imgHeightPx = Math.round(60 * factor);
+                const imgMaxHeightPx = Math.round(64 * factor);
+                const stampSizePx = Math.round(66 * stampFactor);
+
+                return (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                    <table className="w-full min-w-[560px] border-collapse text-center text-xs bg-white">
+                      <thead>
+                        <tr className="bg-[#0E2228] text-white">
+                          <th className="border-r border-slate-700 py-2.5 px-3 w-1/3 font-bold">
+                            Kepala Unit MDA
+                          </th>
+                          <th className="border-r border-slate-700 py-2.5 px-3 w-1/3 font-bold">
+                            Wali Kelas{selectedTeacher?.kelasDiampu ? ` (${selectedTeacher.kelasDiampu})` : ''}
+                          </th>
+                          <th className="py-2.5 px-3 w-1/3 font-bold">
+                            Mudir / Kepala Pesantren
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="border-r border-slate-200 py-3 px-3 align-bottom font-semibold text-slate-800">
+                            <div
+                              className="flex items-center justify-center mb-1.5"
+                              style={{ height: `${boxHeightPx}px` }}
+                            >
+                              {activePeriod?.ttdKepalaUnitUrl ? (
+                                <EnhancedSignatureImage
+                                  src={activePeriod.ttdKepalaUnitUrl}
+                                  alt="TTD Kepala Unit MDA"
+                                  mode="signature"
+                                  className="object-contain select-none"
+                                  style={{
+                                    height: `${imgHeightPx}px`,
+                                    maxHeight: `${imgMaxHeightPx}px`,
+                                    maxWidth: '175px',
+                                    width: 'auto',
+                                  }}
+                                />
+                              ) : (
+                                <span className="text-xs font-normal text-slate-400">
+                                  Belum diunggah
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-bold text-slate-900">
+                              ( {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'} )
+                            </div>
+                          </td>
+
+                          <td className="border-r border-slate-200 py-3 px-3 align-bottom font-semibold text-slate-800">
+                            <div
+                              className="flex items-center justify-center mb-1.5"
+                              style={{ height: `${boxHeightPx}px` }}
+                            >
+                              {selectedTeacher?.ttdUrl ? (
+                                <EnhancedSignatureImage
+                                  src={selectedTeacher.ttdUrl}
+                                  alt="TTD Wali Kelas"
+                                  mode="signature"
+                                  className="object-contain select-none"
+                                  style={{
+                                    height: `${imgHeightPx}px`,
+                                    maxHeight: `${imgMaxHeightPx}px`,
+                                    maxWidth: '175px',
+                                    width: 'auto',
+                                  }}
+                                />
+                              ) : (
+                                <span className="text-xs font-normal text-slate-400">
+                                  Belum diunggah
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-bold text-slate-900">
+                              ( {selectedTeacher?.nama || 'Wali Kelas'} )
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3 align-bottom font-semibold text-slate-800">
+                            <div
+                              className="relative flex items-center justify-center mb-1.5"
+                              style={{ height: `${boxHeightPx}px` }}
+                            >
+                              {draft.stempelUrl && stempelOnMudir && (
+                                <EnhancedSignatureImage
+                                  src={draft.stempelUrl}
+                                  alt="Stempel Lembaga"
+                                  mode="stamp"
+                                  maxWidth={380}
+                                  className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20 select-none"
+                                  style={{
+                                    width: `${stampSizePx}px`,
+                                    height: `${stampSizePx}px`,
+                                  }}
+                                />
+                              )}
+                              {activePeriod?.ttdMudirUrl ? (
+                                <EnhancedSignatureImage
+                                  src={activePeriod.ttdMudirUrl}
+                                  alt="TTD Mudir Pesantren"
+                                  mode="signature"
+                                  className="relative z-10 object-contain select-none"
+                                  style={{
+                                    height: `${imgHeightPx}px`,
+                                    maxHeight: `${imgMaxHeightPx}px`,
+                                    maxWidth: '175px',
+                                    width: 'auto',
+                                  }}
+                                />
+                              ) : (
+                                <span className="relative z-10 text-xs font-normal text-slate-400">
+                                  Belum diunggah
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-bold text-slate-900">
+                              ( {activePeriod?.mudirPesantren || 'Mudir Pesantren'} )
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* 4 Upload Cards Grid: Mudir, Kepala Unit, Wali Kelas, Stempel Lembaga */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+            {/* Card 1: Mudir / Kepala Pesantren */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
+              <div>
+                <div className="text-xs font-bold text-emerald-700">
+                  Mudir / Kepala Pesantren
+                </div>
+                <div className="font-display font-bold text-sm sm:text-base text-slate-900 mt-0.5 truncate">
+                  {activePeriod?.mudirPesantren || 'Mudir Pesantren'}
+                </div>
+              </div>
+
+              <div className="h-28 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center justify-center p-3 overflow-hidden">
+                {activePeriod?.ttdMudirUrl ? (
+                  <EnhancedSignatureImage
+                    src={activePeriod.ttdMudirUrl}
+                    alt="Preview TTD Mudir"
+                    mode="signature"
+                    className="max-h-20 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-slate-400">Belum ada tanda tangan</span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap">
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {uploadingField === 'mudir'
+                      ? 'Memproses...'
+                      : activePeriod?.ttdMudirUrl
+                        ? 'Ganti TTD'
+                        : 'Unggah TTD'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingField !== null || !activePeriod}
+                    onChange={(e) => handleSignatureAssetPick('mudir', e)}
+                    className="hidden"
+                  />
+                </label>
+                {activePeriod?.ttdMudirUrl && (
+                  <button
+                    type="button"
+                    aria-label="Hapus TTD Mudir"
+                    onClick={() => handleRemoveSignatureAsset('mudir')}
+                    className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 transition-colors shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Card 2: Kepala Unit MDA */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
+              <div>
+                <div className="text-xs font-bold text-emerald-700">
+                  Kepala Unit MDA
+                </div>
+                <div className="font-display font-bold text-sm sm:text-base text-slate-900 mt-0.5 truncate">
+                  {activePeriod?.kepalaUnitMda || 'Kepala Unit MDA'}
+                </div>
+              </div>
+
+              <div className="h-28 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center justify-center p-3 overflow-hidden">
+                {activePeriod?.ttdKepalaUnitUrl ? (
+                  <EnhancedSignatureImage
+                    src={activePeriod.ttdKepalaUnitUrl}
+                    alt="Preview TTD Kepala Unit MDA"
+                    mode="signature"
+                    className="max-h-20 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-slate-400">Belum ada tanda tangan</span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap">
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {uploadingField === 'kepala'
+                      ? 'Memproses...'
+                      : activePeriod?.ttdKepalaUnitUrl
+                        ? 'Ganti TTD'
+                        : 'Unggah TTD'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingField !== null || !activePeriod}
+                    onChange={(e) => handleSignatureAssetPick('kepala', e)}
+                    className="hidden"
+                  />
+                </label>
+                {activePeriod?.ttdKepalaUnitUrl && (
+                  <button
+                    type="button"
+                    aria-label="Hapus TTD Kepala Unit MDA"
+                    onClick={() => handleRemoveSignatureAsset('kepala')}
+                    className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 transition-colors shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Card 3: Wali Kelas */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-emerald-700">
+                  Wali Kelas (Pilih Guru / Kelas)
+                </div>
+                <select
+                  value={selectedTeacher?.id || ''}
+                  onChange={(e) => setSelectedTeacherId(e.target.value)}
+                  className="w-full h-10 px-3 py-1.5 text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                >
+                  {draftTeachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.nama} — {t.kelasDiampu || t.jabatan}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="h-28 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center justify-center p-3 overflow-hidden">
+                {selectedTeacher?.ttdUrl ? (
+                  <EnhancedSignatureImage
+                    src={selectedTeacher.ttdUrl}
+                    alt="Preview TTD Wali Kelas"
+                    mode="signature"
+                    className="max-h-20 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-slate-400">Belum ada tanda tangan</span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap">
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {uploadingField === 'wali'
+                      ? 'Memproses...'
+                      : selectedTeacher?.ttdUrl
+                        ? 'Ganti TTD'
+                        : 'Unggah TTD'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingField !== null || !selectedTeacher}
+                    onChange={(e) => handleSignatureAssetPick('wali', e)}
+                    className="hidden"
+                  />
+                </label>
+                {selectedTeacher?.ttdUrl && (
+                  <button
+                    type="button"
+                    aria-label="Hapus TTD Wali Kelas"
+                    onClick={() => handleRemoveSignatureAsset('wali')}
+                    className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 transition-colors shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Card 4: Stempel Lembaga / Pesantren */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                  <Stamp className="w-3.5 h-3.5 shrink-0" />
+                  <span>Stempel Lembaga / Pesantren</span>
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Mendukung PNG transparan atau JPG (latar kertas dibersihkan otomatis).
+                </div>
+              </div>
+
+              <div className="h-28 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center justify-center p-3 overflow-hidden">
+                {draft.stempelUrl ? (
+                  <EnhancedSignatureImage
+                    src={draft.stempelUrl}
+                    alt="Preview Stempel Lembaga"
+                    mode="stamp"
+                    maxWidth={380}
+                    className="max-h-22 max-w-full object-contain mix-blend-multiply"
+                  />
+                ) : (
+                  <span className="text-xs text-slate-400">Belum ada stempel diunggah</span>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap">
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span>
+                      {uploadingField === 'stempel'
+                        ? 'Memproses...'
+                        : draft.stempelUrl
+                          ? 'Ganti Stempel'
+                          : 'Unggah Stempel'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => handleSignatureAssetPick('stempel', e)}
+                      className="hidden"
+                    />
+                  </label>
+                  {draft.stempelUrl && (
+                    <button
+                      type="button"
+                      aria-label="Hapus Stempel Lembaga"
+                      onClick={() => handleRemoveSignatureAsset('stempel')}
+                      className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50/70 text-rose-600 hover:bg-rose-100 transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <label
+                      htmlFor="stempel-scale-slider"
+                      className="text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0"
+                    >
+                      Ukuran Stempel:
+                    </label>
+                    <input
+                      id="stempel-scale-slider"
+                      type="range"
+                      min={70}
+                      max={130}
+                      step={1}
+                      value={stempelScalePct}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          stempelScalePct: Number(e.target.value) || 100,
+                        }))
+                      }
+                      className="w-full flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+                    />
+                    <span className="text-xs font-bold text-emerald-700 tabular-nums w-10 text-right shrink-0">
+                      {stempelScalePct}%
+                    </span>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Tempelkan Stempel di Kolom Mudir
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={stempelOnMudir}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          stempelOnMudir: e.target.checked,
+                        }))
+                      }
+                      className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 accent-emerald-600"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </div>

@@ -221,6 +221,10 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
   internProgramConfig: DEFAULT_INTERN_PROGRAM_CONFIG,
   gradeWeights: { sk: 25, tg: 25, ul: 25, uas: 25 },
   subjectGradeWeights: {},
+  ttdScalePct: 100,
+  stempelUrl: '',
+  stempelScalePct: 100,
+  stempelOnMudir: true,
 };
 
 export function generateRandomCbtToken(length = 6): string {

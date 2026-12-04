@@ -26,6 +26,7 @@ import {
 } from '../utils/grading';
 import { normalizeDisplayImageUrl } from '../utils/imageHelper';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
+import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { MdaLogo, PortfolioArtwork, StudentAvatar } from './MdaLogo';
 import { TahfidzJuzDonutChart } from './TahfidzJuzDonutChart';
 
@@ -68,6 +69,13 @@ const ScaledA4Page: React.FC<{
 );
 
 async function waitForImagesInElement(el: HTMLElement): Promise<void> {
+  const deadline = Date.now() + 1800;
+  while (
+    el.querySelector('img[data-enhancing="true"]') &&
+    Date.now() < deadline
+  ) {
+    await new Promise((r) => window.setTimeout(r, 40));
+  }
   const imgs = Array.from(el.querySelectorAll('img'));
   await Promise.all(
     imgs.map((img) => {
@@ -1591,64 +1599,129 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 {tpl.kotaTanggal}, {effectiveTanggalRapor}
               </div>
 
-              <table className="w-full border-collapse text-[11px] bg-white text-center">
-                <thead>
-                  <tr className="bg-slate-950 text-white">
-                    <th className="border border-slate-700 py-1.5 px-2 w-1/3">
-                      Kepala Unit MDA
-                    </th>
-                    <th className="border border-slate-700 py-1.5 px-2 w-1/3">Wali Kelas</th>
-                    <th className="border border-slate-700 py-1.5 px-2 w-1/3">
-                      Mudir / Kepala Pesantren
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
-                      <div className="h-14 flex items-center justify-center mb-1">
-                        {period?.ttdKepalaUnitUrl && (
-                          <img
-                            src={period.ttdKepalaUnitUrl}
-                            alt="TTD Kepala Unit MDA"
-                            referrerPolicy="no-referrer"
-                            className="max-h-14 max-w-[140px] object-contain"
-                          />
-                        )}
-                      </div>
-                      <div>({period?.kepalaUnitMda || 'Ustadz Azmuhu Syahid, S. Pd'})</div>
-                    </td>
-                    <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
-                      <div className="h-14 flex items-center justify-center mb-1">
-                        {waliTeacher?.ttdUrl && (
-                          <img
-                            src={waliTeacher.ttdUrl}
-                            alt="TTD Wali Kelas"
-                            referrerPolicy="no-referrer"
-                            className="max-h-14 max-w-[140px] object-contain"
-                          />
-                        )}
-                      </div>
-                      <div>({student.waliKelasNama})</div>
-                    </td>
-                    <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
-                      <div className="h-14 flex items-center justify-center mb-1">
-                        {period?.ttdMudirUrl && (
-                          <img
-                            src={period.ttdMudirUrl}
-                            alt="TTD Mudir Pesantren"
-                            referrerPolicy="no-referrer"
-                            className="max-h-14 max-w-[140px] object-contain"
-                          />
-                        )}
-                      </div>
-                      <div>
-                        ({period?.mudirPesantren || 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd'})
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {(() => {
+                const ttdScalePct = Math.max(
+                  60,
+                  Math.min(140, Math.round(Number(tpl.ttdScalePct ?? 100)))
+                );
+                const ttdFactor = ttdScalePct / 100;
+                const stempelScalePct = Math.max(
+                  70,
+                  Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
+                );
+                const stempelFactor = stempelScalePct / 100;
+                const ttdBoxHeightPx = Math.round(
+                  76 * Math.max(0.85, Math.min(1.24, ttdFactor))
+                );
+                const ttdImgHeightPx = Math.round(59 * ttdFactor);
+                const ttdImgMaxHeightPx = Math.round(62 * ttdFactor);
+                const stempelSizePx = Math.round(64 * stempelFactor);
+                const showStempelOnMudir =
+                  Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
+
+                return (
+                  <table className="w-full border-collapse text-[11px] bg-white text-center">
+                    <thead>
+                      <tr className="bg-slate-950 text-white">
+                        <th className="border border-slate-700 py-1.5 px-2 w-1/3">
+                          Kepala Unit MDA
+                        </th>
+                        <th className="border border-slate-700 py-1.5 px-2 w-1/3">
+                          Wali Kelas
+                        </th>
+                        <th className="border border-slate-700 py-1.5 px-2 w-1/3">
+                          Mudir / Kepala Pesantren
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
+                          <div
+                            className="flex items-center justify-center mb-1"
+                            style={{ height: `${ttdBoxHeightPx}px` }}
+                          >
+                            {period?.ttdKepalaUnitUrl && (
+                              <EnhancedSignatureImage
+                                src={period.ttdKepalaUnitUrl}
+                                alt="TTD Kepala Unit MDA"
+                                mode="signature"
+                                className="object-contain"
+                                style={{
+                                  height: `${ttdImgHeightPx}px`,
+                                  maxHeight: `${ttdImgMaxHeightPx}px`,
+                                  maxWidth: '178px',
+                                  width: 'auto',
+                                }}
+                              />
+                            )}
+                          </div>
+                          <div>({period?.kepalaUnitMda || 'Ustadz Azmuhu Syahid, S. Pd'})</div>
+                        </td>
+                        <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
+                          <div
+                            className="flex items-center justify-center mb-1"
+                            style={{ height: `${ttdBoxHeightPx}px` }}
+                          >
+                            {waliTeacher?.ttdUrl && (
+                              <EnhancedSignatureImage
+                                src={waliTeacher.ttdUrl}
+                                alt="TTD Wali Kelas"
+                                mode="signature"
+                                className="object-contain"
+                                style={{
+                                  height: `${ttdImgHeightPx}px`,
+                                  maxHeight: `${ttdImgMaxHeightPx}px`,
+                                  maxWidth: '178px',
+                                  width: 'auto',
+                                }}
+                              />
+                            )}
+                          </div>
+                          <div>({student.waliKelasNama})</div>
+                        </td>
+                        <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
+                          <div
+                            className="relative flex items-center justify-center mb-1"
+                            style={{ height: `${ttdBoxHeightPx}px` }}
+                          >
+                            {showStempelOnMudir && (
+                              <EnhancedSignatureImage
+                                src={tpl.stempelUrl}
+                                alt="Stempel Lembaga"
+                                mode="stamp"
+                                maxWidth={380}
+                                className="absolute left-3 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20"
+                                style={{
+                                  width: `${stempelSizePx}px`,
+                                  height: `${stempelSizePx}px`,
+                                }}
+                              />
+                            )}
+                            {period?.ttdMudirUrl && (
+                              <EnhancedSignatureImage
+                                src={period.ttdMudirUrl}
+                                alt="TTD Mudir Pesantren"
+                                mode="signature"
+                                className="relative z-10 object-contain"
+                                style={{
+                                  height: `${ttdImgHeightPx}px`,
+                                  maxHeight: `${ttdImgMaxHeightPx}px`,
+                                  maxWidth: '178px',
+                                  width: 'auto',
+                                }}
+                              />
+                            )}
+                          </div>
+                          <div>
+                            ({period?.mudirPesantren || 'Ustadz Yahya Setiyawan, S. Pd.I, M. Pd'})
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                );
+              })()}
             </div>
           </section>
         </ScaledA4Page>

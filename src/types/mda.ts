@@ -107,6 +107,11 @@ export interface BrandingTemplateConfig {
   // Persentase bobot nilai komponen (SK, TG, UL, UAS)
   gradeWeights?: GradeWeights;
   subjectGradeWeights?: Record<string, GradeWeights>;
+  // Pengaturan Tanda Tangan & Stempel e-Rapor
+  ttdScalePct?: number;
+  stempelUrl?: string;
+  stempelScalePct?: number;
+  stempelOnMudir?: boolean;
 }
 
 export interface InternDailyScheduleSlot {

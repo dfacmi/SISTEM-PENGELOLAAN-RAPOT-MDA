@@ -71,6 +71,10 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
   internProgramConfig: DEFAULT_INTERN_PROGRAM_CONFIG,
   gradeWeights: { sk: 25, tg: 25, ul: 25, uas: 25 },
   subjectGradeWeights: {},
+  ttdScalePct: 100,
+  stempelUrl: '',
+  stempelScalePct: 100,
+  stempelOnMudir: true,
 };
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -1120,6 +1124,18 @@ export async function readDatabaseFromSheet(
         } catch {
           // keep default
         }
+      } else if (key === 'ttdScalePct') {
+        const num = Number(r[1]);
+        if (Number.isFinite(num)) {
+          templateConfig.ttdScalePct = Math.max(60, Math.min(140, Math.round(num)));
+        }
+      } else if (key === 'stempelScalePct') {
+        const num = Number(r[1]);
+        if (Number.isFinite(num)) {
+          templateConfig.stempelScalePct = Math.max(70, Math.min(130, Math.round(num)));
+        }
+      } else if (key === 'stempelOnMudir') {
+        templateConfig.stempelOnMudir = String(r[1]).trim().toLowerCase() !== 'false';
       } else {
         (templateConfig as unknown as Record<string, string>)[key] = String(r[1]);
       }
@@ -1669,6 +1685,7 @@ export async function saveTemplateConfigInSheet(
       ...config,
       customLogoUrl: await resolveAssetForSheet(accessToken, config.customLogoUrl, 'mda_custom_logo'),
       coverPhotoUrl: await resolveAssetForSheet(accessToken, config.coverPhotoUrl, 'mda_cover_photo'),
+      stempelUrl: await resolveAssetForSheet(accessToken, config.stempelUrl || '', 'mda_stempel_resmi'),
     };
     const nextDb: MdaDatabase = {
       ...currentDb,

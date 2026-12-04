@@ -110,5 +110,21 @@ export function mergeTemplateConfig(
     cfg?.subjectGradeWeights && typeof cfg.subjectGradeWeights === 'object'
       ? cfg.subjectGradeWeights
       : fallback.subjectGradeWeights || {};
+  const rawTtdScale = Number(cfg?.ttdScalePct);
+  merged.ttdScalePct = Number.isFinite(rawTtdScale)
+    ? Math.max(60, Math.min(140, Math.round(rawTtdScale)))
+    : fallback.ttdScalePct ?? 100;
+  const rawStempelScale = Number(cfg?.stempelScalePct);
+  merged.stempelScalePct = Number.isFinite(rawStempelScale)
+    ? Math.max(70, Math.min(130, Math.round(rawStempelScale)))
+    : fallback.stempelScalePct ?? 100;
+  merged.stempelUrl = typeof cfg?.stempelUrl === 'string' ? cfg.stempelUrl : fallback.stempelUrl || '';
+  if (typeof cfg?.stempelOnMudir === 'boolean') {
+    merged.stempelOnMudir = cfg.stempelOnMudir;
+  } else if (typeof cfg?.stempelOnMudir === 'string') {
+    merged.stempelOnMudir = String(cfg.stempelOnMudir).trim().toLowerCase() !== 'false';
+  } else {
+    merged.stempelOnMudir = fallback.stempelOnMudir ?? true;
+  }
   return merged;
 }
