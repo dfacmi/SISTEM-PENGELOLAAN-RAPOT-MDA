@@ -225,6 +225,20 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
   stempelUrl: '',
   stempelScalePct: 100,
   stempelOnMudir: true,
+  examCardConfig: {
+    titleLine1: '',
+    titleLine2: 'Muslim Digital Academy · Pesantren Darul Fithrah',
+    cityDate: 'Sukoharjo, 5 Desember 2026',
+    showStamp: false,
+    showCbtPin: false,
+    classRooms: {
+      'MDA Senior': 'Ruang A',
+      'MDA Junior': 'Ruang B',
+      'MDA Putri': 'Ruang C',
+    },
+    studentRooms: {},
+    studentExamNumbers: {},
+  },
 };
 
 export function generateRandomCbtToken(length = 6): string {

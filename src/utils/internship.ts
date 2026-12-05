@@ -4,6 +4,7 @@ import {
 } from '../data/seedData.ts';
 import type {
   BrandingTemplateConfig,
+  ExamCardConfig,
   GradeWeights,
   InternDailyLog,
   InternDailyScheduleSlot,
@@ -19,6 +20,7 @@ import type {
   InternTrackerItem,
   InternTrackerMode,
 } from '../types/mda.ts';
+import { normalizeExamCardConfig } from './examCard.ts';
 
 export const INTERN_STANDARD_GROUP_NAMES = [
   'MDA Putri',
@@ -30,6 +32,7 @@ export const INTERN_PROGRAM_CONFIG_CARRIER_ID = '__MDA_INTERN_PROGRAM_CONFIG__';
 export const GRADE_WEIGHTS_CONFIG_CARRIER_ID = '__MDA_GRADE_WEIGHTS_CONFIG__';
 export const TRACKER_ITEMS_CONFIG_CARRIER_ID = '__MDA_TRACKER_ITEMS_CONFIG__';
 export const SIGNATURE_CONFIG_CARRIER_ID = '__MDA_SIGNATURE_CONFIG__';
+export const EXAM_CARD_CONFIG_CARRIER_ID = '__MDA_EXAM_CARD_CONFIG__';
 export const SANTRI_TTD_CARRIER_PREFIX = '__MDA_SANTRI_TTD__';
 export const ADVISOR_TTD_CARRIER_PREFIX = '__MDA_ADVISOR_TTD__';
 
@@ -49,7 +52,9 @@ export function isSystemConfigCarrierProfile(
     id === TRACKER_ITEMS_CONFIG_CARRIER_ID ||
     sid === TRACKER_ITEMS_CONFIG_CARRIER_ID ||
     id === SIGNATURE_CONFIG_CARRIER_ID ||
-    sid === SIGNATURE_CONFIG_CARRIER_ID
+    sid === SIGNATURE_CONFIG_CARRIER_ID ||
+    id === EXAM_CARD_CONFIG_CARRIER_ID ||
+    sid === EXAM_CARD_CONFIG_CARRIER_ID
   );
 }
 
@@ -1411,6 +1416,16 @@ export function buildSignatureConfigCarrierProfile(
   );
 }
 
+export function buildExamCardConfigCarrierProfile(
+  examCardConfig?: Partial<ExamCardConfig> | null
+): InternProfile {
+  return encodeConfigCarrierProfile(
+    EXAM_CARD_CONFIG_CARRIER_ID,
+    'MDA_EXAM_CARD_CONFIG_V1',
+    normalizeExamCardConfig(examCardConfig)
+  );
+}
+
 export function extractConfigCarriersFromProfiles(
   rawProfiles: InternProfile[] | undefined,
   baseTemplate: BrandingTemplateConfig
@@ -1545,6 +1560,11 @@ export function extractConfigCarriersFromProfiles(
           stempelOnMudir: decoded.stempelOnMudir,
         };
       }
+    } else if (cid === EXAM_CARD_CONFIG_CARRIER_ID) {
+      nextTpl = {
+        ...nextTpl,
+        examCardConfig: normalizeExamCardConfig(decoded, nextTpl.examCardConfig),
+      };
     }
   }
 
@@ -1646,6 +1666,9 @@ export function embedConfigCarriersInProfiles(
       templateConfig.stempelOnMudir !== undefined)
   ) {
     carriers.push(buildSignatureConfigCarrierProfile(templateConfig));
+  }
+  if (templateConfig?.examCardConfig) {
+    carriers.push(buildExamCardConfigCarrierProfile(templateConfig.examCardConfig));
   }
   return [...cleanProfiles, ...carriers];
 }

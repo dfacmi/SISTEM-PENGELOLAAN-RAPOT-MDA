@@ -3,6 +3,10 @@ import {
   DEFAULT_INTERN_PROGRAM_CONFIG,
   DEFAULT_INTERN_TRACKER_ITEMS,
 } from '../src/data/seedData.ts';
+import {
+  DEFAULT_EXAM_CARD_CONFIG,
+  normalizeExamCardConfig,
+} from '../src/utils/examCard.ts';
 import { normalizeInternProgram } from '../src/utils/internship.ts';
 import {
   normalizeAcademicPeriods,
@@ -80,6 +84,7 @@ export const DEFAULT_TEMPLATE_CONFIG: BrandingTemplateConfig = {
   stempelUrl: '',
   stempelScalePct: 100,
   stempelOnMudir: true,
+  examCardConfig: DEFAULT_EXAM_CARD_CONFIG,
 };
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -1146,6 +1151,16 @@ export async function readDatabaseFromSheet(
         }
       } else if (key === 'stempelOnMudir') {
         templateConfig.stempelOnMudir = String(r[1]).trim().toLowerCase() !== 'false';
+      } else if (key === 'examCardConfig') {
+        try {
+          const parsed = JSON.parse(String(r[1]));
+          templateConfig.examCardConfig = normalizeExamCardConfig(
+            parsed,
+            DEFAULT_EXAM_CARD_CONFIG
+          );
+        } catch {
+          // keep default
+        }
       } else {
         (templateConfig as unknown as Record<string, string>)[key] = String(r[1]);
       }
@@ -1692,10 +1707,16 @@ export async function saveTemplateConfigInSheet(
   return enqueueSheetOperation(spreadsheetId, async () => {
     const currentDb = await readDatabaseFromSheet(accessToken, spreadsheetId);
     const cleanedConfig: BrandingTemplateConfig = {
+      ...DEFAULT_TEMPLATE_CONFIG,
+      ...(currentDb.templateConfig || {}),
       ...config,
       customLogoUrl: await resolveAssetForSheet(accessToken, config.customLogoUrl, 'mda_custom_logo'),
       coverPhotoUrl: await resolveAssetForSheet(accessToken, config.coverPhotoUrl, 'mda_cover_photo'),
       stempelUrl: await resolveAssetForSheet(accessToken, config.stempelUrl || '', 'mda_stempel_resmi'),
+      examCardConfig: normalizeExamCardConfig(
+        config.examCardConfig || currentDb.templateConfig?.examCardConfig,
+        DEFAULT_EXAM_CARD_CONFIG
+      ),
     };
     const nextDb: MdaDatabase = {
       ...currentDb,
@@ -1737,6 +1758,10 @@ export async function saveSignatureSettingsInSheet(
         accessToken,
         payload.templateConfig.stempelUrl || '',
         'mda_stempel_resmi'
+      ),
+      examCardConfig: normalizeExamCardConfig(
+        payload.templateConfig?.examCardConfig ?? currentDb.templateConfig?.examCardConfig,
+        DEFAULT_EXAM_CARD_CONFIG
       ),
     };
 

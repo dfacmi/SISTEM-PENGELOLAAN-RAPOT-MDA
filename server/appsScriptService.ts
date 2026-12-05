@@ -21,6 +21,7 @@ import {
   isSystemConfigCarrierProfile,
   normalizeInternProgram,
 } from '../src/utils/internship.ts';
+import { normalizeExamCardConfig } from '../src/utils/examCard.ts';
 import {
   normalizeAcademicPeriods,
   normalizeAdvisorSignatureKey,
@@ -160,6 +161,10 @@ function normalizeDatabasePayload(
         : typeof rawTpl.stempelOnMudir === 'string'
           ? String(rawTpl.stempelOnMudir).trim().toLowerCase() !== 'false'
           : DEFAULT_TEMPLATE_CONFIG.stempelOnMudir ?? true,
+    examCardConfig: normalizeExamCardConfig(
+      rawTpl.examCardConfig,
+      DEFAULT_TEMPLATE_CONFIG.examCardConfig
+    ),
   };
 
   const rawProfiles = Array.isArray(d.internProfiles) ? (d.internProfiles as InternProfile[]) : [];
@@ -762,6 +767,10 @@ export async function saveTemplateConfigInAppsScript(
         config.internProgramConfig,
         currentDb.templateConfig?.internProgramConfig
       ),
+      examCardConfig: normalizeExamCardConfig(
+        config.examCardConfig || currentDb.templateConfig?.examCardConfig,
+        DEFAULT_TEMPLATE_CONFIG.examCardConfig
+      ),
     };
     const nextDb: MdaDatabase = {
       ...currentDb,
@@ -823,6 +832,10 @@ export async function saveSignatureSettingsInAppsScript(
         payload.templateConfig?.internProgramConfig ||
           currentDb.templateConfig?.internProgramConfig,
         DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+      ),
+      examCardConfig: normalizeExamCardConfig(
+        payload.templateConfig?.examCardConfig ?? currentDb.templateConfig?.examCardConfig,
+        DEFAULT_TEMPLATE_CONFIG.examCardConfig
       ),
     };
 

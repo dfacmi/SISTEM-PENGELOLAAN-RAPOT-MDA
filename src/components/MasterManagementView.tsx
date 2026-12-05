@@ -3,6 +3,7 @@ import {
   Calendar,
   Check,
   Copy,
+  CreditCard,
   Download,
   FileSpreadsheet,
   KeyRound,
@@ -42,6 +43,7 @@ import {
 } from '../utils/studentBulkImport';
 import {
   compressImageToDataUrl,
+  compressSidangImageWebp,
   normalizeDisplayImageUrl,
   processSignatureImageToDataUrl,
   trimSignatureSourceToDataUrl,
@@ -62,6 +64,7 @@ interface MasterManagementViewProps {
   onSaveTeachers: (teachers: TeacherClass[]) => void;
   onSavePeriods: (periods: AcademicPeriod[]) => void;
   onUploadPhotoToDrive: (file: File) => Promise<string | null>;
+  onOpenExamCards?: () => void;
 }
 
 export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
@@ -73,6 +76,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   onSaveTeachers,
   onSavePeriods,
   onUploadPhotoToDrive,
+  onOpenExamCards,
 }) => {
   const [activeTab, setActiveTab] = useState<'santri' | 'guru' | 'periode'>('santri');
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
@@ -250,7 +254,11 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     try {
       let url = await onUploadPhotoToDrive(file);
       if (!url) {
-        url = await compressImageToDataUrl(file, 360, 0.84);
+        const compressed = await compressSidangImageWebp(file, {
+          maxWidth: 320,
+          maxChars: 12000,
+        });
+        url = compressed.dataUrl || (await compressImageToDataUrl(file, 320, 0.72));
       }
       if (url) {
         setEditingStudent({ ...editingStudent, fotoUrl: url });
@@ -439,7 +447,18 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
         </div>
 
         {activeTab === 'santri' && canManageAll && (
-          <div className="flex flex-col min-[420px]:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            {onOpenExamCards && (
+              <button
+                type="button"
+                onClick={onOpenExamCards}
+                disabled={db.students.length === 0}
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0E2228] text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition-colors whitespace-nowrap disabled:opacity-45"
+              >
+                <CreditCard className="w-4 h-4 text-[#1DF27A] shrink-0" />
+                <span>Kartu Ujian</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

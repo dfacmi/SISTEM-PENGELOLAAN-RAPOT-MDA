@@ -42,6 +42,7 @@ import {
   normalizeInternGroupKey,
   normalizeInternProgram,
 } from '../utils/internship';
+import { normalizeExamCardConfig } from '../utils/examCard';
 import {
   normalizeAcademicPeriods,
   normalizeAdvisorSignatureKey,
@@ -184,6 +185,10 @@ function normalizeDbPayload(rawData: any, apiUrl: string, updatedAt?: string): M
         : typeof rawTpl.stempelOnMudir === 'string'
           ? String(rawTpl.stempelOnMudir).trim().toLowerCase() !== 'false'
           : DEFAULT_TEMPLATE_CONFIG.stempelOnMudir ?? true,
+    examCardConfig: normalizeExamCardConfig(
+      rawTpl.examCardConfig,
+      DEFAULT_TEMPLATE_CONFIG.examCardConfig
+    ),
   };
 
   const rawProfiles = Array.isArray(d.internProfiles) ? (d.internProfiles as InternProfile[]) : [];
@@ -1028,12 +1033,17 @@ export async function executeDirectAppsScriptFallback<T>(
   if (pathname === '/api/template/save') {
     if (session.role !== 'admin') throw makeDirectError('Akses ditolak.', 403);
     const currentDb = await readDbDirect();
+    const incomingTpl = (body.templateConfig || {}) as BrandingTemplateConfig;
     const nextDb = {
       ...currentDb,
       templateConfig: {
         ...DEFAULT_TEMPLATE_CONFIG,
         ...(currentDb.templateConfig || {}),
-        ...(body.templateConfig as BrandingTemplateConfig),
+        ...incomingTpl,
+        examCardConfig: normalizeExamCardConfig(
+          incomingTpl.examCardConfig || currentDb.templateConfig?.examCardConfig,
+          DEFAULT_TEMPLATE_CONFIG.examCardConfig
+        ),
       },
       lastSyncedAt: new Date().toISOString(),
     };
@@ -1084,6 +1094,10 @@ export async function executeDirectAppsScriptFallback<T>(
         body.templateConfig?.internProgramConfig ||
           currentDb.templateConfig?.internProgramConfig,
         DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+      ),
+      examCardConfig: normalizeExamCardConfig(
+        body.templateConfig?.examCardConfig || currentDb.templateConfig?.examCardConfig,
+        DEFAULT_TEMPLATE_CONFIG.examCardConfig
       ),
     };
 

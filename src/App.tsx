@@ -44,6 +44,7 @@ import { InternAdminView } from './components/InternAdminView';
 import { MasterManagementView } from './components/MasterManagementView';
 import { MdaLogo } from './components/MdaLogo';
 import { PortfolioHubView } from './components/PortfolioHubView';
+import { PrintableExamCardsView } from './components/PrintableExamCardsView';
 import { PrintableInternReportView } from './components/PrintableInternReportView';
 import { PrintableReportView } from './components/PrintableReportView';
 import { SettingsSheetsView } from './components/SettingsSheetsView';
@@ -108,6 +109,7 @@ import {
   CbtExam,
   CbtQuestion,
   ConfirmDialogState,
+  ExamCardConfig,
   GradeWeights,
   InternDailyLog,
   InternGroupConfig,
@@ -565,6 +567,7 @@ export default function App() {
 
   const [activeNav, setActiveNav] = useState<NavSection>('overview');
   const [printMode, setPrintMode] = useState(false);
+  const [examCardPrintMode, setExamCardPrintMode] = useState(false);
   const [internReportStudentId, setInternReportStudentId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [previewRole, setPreviewRole] = useState<UserRole>('admin');
@@ -1500,6 +1503,96 @@ export default function App() {
     });
   };
 
+  const handleSaveExamCardConfigDirect = async (
+    nextExamCardConfig: ExamCardConfig
+  ): Promise<boolean> => {
+    if (previewSampleMode) {
+      setDb((prev) => ({
+        ...prev,
+        templateConfig: {
+          ...tpl,
+          examCardConfig: nextExamCardConfig,
+        },
+      }));
+      return true;
+    }
+
+    if (!ensureOnlineForWrite()) return false;
+    setIsSyncing(true);
+    setSyncState('saving');
+    try {
+      const compactedTemplate: BrandingTemplateConfig = {
+        ...tpl,
+        examCardConfig: nextExamCardConfig,
+        stempelUrl: await compactSignatureAssetDataUrl(tpl.stempelUrl, 'stamp', 12000),
+        customLogoUrl: await shrinkImageDataUrlWebp(tpl.customLogoUrl || '', 28000, 420),
+        coverPhotoUrl: await shrinkImageDataUrlWebp(tpl.coverPhotoUrl || '', 30000, 720),
+      };
+      const res = await saveTemplateOnServer({
+        templateConfig: compactedTemplate,
+        spreadsheetId: db.spreadsheetId || preferredSheetId,
+      });
+      applyServerDatabase(res.data);
+      setPublicTemplateConfig(res.data.templateConfig || compactedTemplate);
+      setSyncState('saved');
+      setLastSyncError(null);
+      return true;
+    } catch (err: any) {
+      const errMsg =
+        err?.message || 'Gagal menyimpan pengaturan kartu ujian ke Google Sheets.';
+      setSyncState('error');
+      setLastSyncError(errMsg);
+      showToast('err', errMsg);
+      return false;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleUpdateStudentPhotoDirect = async (
+    studentId: string,
+    fotoUrl: string
+  ): Promise<boolean> => {
+    const target = db.students.find((s) => s.id === studentId);
+    if (!target) return false;
+    const safeFotoUrl = fotoUrl.startsWith('data:image/')
+      ? await shrinkImageDataUrlWebp(fotoUrl, 12000, 320)
+      : fotoUrl;
+    const updatedStudent: Student = { ...target, fotoUrl: safeFotoUrl };
+
+    if (previewSampleMode) {
+      setDb((prev) => ({
+        ...prev,
+        students: prev.students.map((s) => (s.id === studentId ? updatedStudent : s)),
+      }));
+      showToast('ok', `Foto ${target.nama} diperbarui di mode pratinjau.`);
+      return true;
+    }
+
+    if (!ensureOnlineForWrite()) return false;
+    setIsSyncing(true);
+    setSyncState('saving');
+    try {
+      const res = await upsertStudentOnServer({
+        student: updatedStudent,
+        spreadsheetId: db.spreadsheetId || preferredSheetId,
+      });
+      applyServerDatabase(res.data);
+      setSyncState('saved');
+      setLastSyncError(null);
+      showToast('ok', `Foto ${target.nama} tersimpan ke Google Sheets.`);
+      return true;
+    } catch (err: any) {
+      const errMsg = err?.message || 'Gagal menyimpan foto santri.';
+      setSyncState('error');
+      setLastSyncError(errMsg);
+      showToast('err', errMsg);
+      return false;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const handleSaveSignatureSettings = async ({
     templateConfig,
     periods: nextPeriods,
@@ -2213,6 +2306,22 @@ export default function App() {
         studentId={lockedStudentId || internReportStudentId}
         templateConfig={tpl}
         onBack={() => setInternReportStudentId(null)}
+      />
+    );
+  }
+
+  // 2C. Printable Exam Cards (8 Cards / A4 Portrait) Mode
+  if (examCardPrintMode && effectiveRole === 'admin') {
+    return (
+      <PrintableExamCardsView
+        db={db}
+        selectedYear={selectedYear}
+        selectedSemester={selectedSemester}
+        templateConfig={tpl}
+        isBusy={isSyncing}
+        onSaveExamCardConfig={handleSaveExamCardConfigDirect}
+        onUpdateStudentPhotoDirect={handleUpdateStudentPhotoDirect}
+        onBack={() => setExamCardPrintMode(false)}
       />
     );
   }
@@ -3565,6 +3674,9 @@ export default function App() {
               onBulkImportStudents={handleBulkImportStudents}
               onSaveTeachers={handleSaveTeachers}
               onSavePeriods={handleSavePeriods}
+              onOpenExamCards={
+                effectiveRole === 'admin' ? () => setExamCardPrintMode(true) : undefined
+              }
               onUploadPhotoToDrive={async (file) => {
                 const res = await handleUploadToDrive(file);
                 return res ? res.url : null;

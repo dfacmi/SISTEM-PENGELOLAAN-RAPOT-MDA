@@ -65,6 +65,7 @@ import {
   upsertStudentInAppsScript,
   upsertTeacherInAppsScript,
 } from './appsScriptService.ts';
+import { normalizeExamCardConfig } from '../src/utils/examCard.ts';
 import {
   normalizeInternGroupKey,
   normalizeInternProgram,
@@ -1592,6 +1593,10 @@ export function createApiApp(): express.Express {
           typeof templateConfig.stempelOnMudir === 'boolean'
             ? templateConfig.stempelOnMudir
             : currentDb.templateConfig?.stempelOnMudir ?? true,
+        examCardConfig: normalizeExamCardConfig(
+          templateConfig.examCardConfig || currentDb.templateConfig?.examCardConfig,
+          DEFAULT_TEMPLATE_CONFIG.examCardConfig
+        ),
       };
       const nextDb =
         storage.mode === 'apps_script'
@@ -1662,6 +1667,12 @@ export function createApiApp(): express.Express {
           typeof templateConfig.stempelOnMudir === 'boolean'
             ? templateConfig.stempelOnMudir
             : true,
+        examCardConfig: templateConfig.examCardConfig
+          ? normalizeExamCardConfig(
+              templateConfig.examCardConfig,
+              DEFAULT_TEMPLATE_CONFIG.examCardConfig
+            )
+          : undefined,
       };
 
       const nextDb =

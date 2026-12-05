@@ -55,6 +55,18 @@ export interface Student {
 
 export type MdaAccentTheme = 'mda-emerald' | 'darul-forest' | 'ocean-cyan';
 
+export interface ExamCardConfig {
+  titleLine1: string;
+  titleLine2: string;
+  cityDate: string;
+  showStamp: boolean;
+  showCbtPin: boolean;
+  classRooms: Record<string, string>;
+  studentRooms: Record<string, string>;
+  studentExamNumbers: Record<string, string>;
+  updatedAt?: string;
+}
+
 export interface BrandingTemplateConfig {
   namaLembaga: string;
   namaPesantren: string;
@@ -112,6 +124,8 @@ export interface BrandingTemplateConfig {
   stempelUrl?: string;
   stempelScalePct?: number;
   stempelOnMudir?: boolean;
+  // Pengaturan Cetak Kartu Peserta Ujian
+  examCardConfig?: ExamCardConfig;
 }
 
 export interface InternDailyScheduleSlot {

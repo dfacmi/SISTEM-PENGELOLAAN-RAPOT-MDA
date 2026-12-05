@@ -1,4 +1,5 @@
 import type { BrandingTemplateConfig, MdaAccentTheme } from '../types/mda.ts';
+import { normalizeExamCardConfig } from './examCard.ts';
 import { normalizeInternProgram } from './internship.ts';
 
 export function getThemeStyles(theme: MdaAccentTheme = 'mda-emerald') {
@@ -126,5 +127,9 @@ export function mergeTemplateConfig(
   } else {
     merged.stempelOnMudir = fallback.stempelOnMudir ?? true;
   }
+  merged.examCardConfig = normalizeExamCardConfig(
+    cfg?.examCardConfig,
+    fallback.examCardConfig
+  );
   return merged;
 }
