@@ -37,8 +37,9 @@ import {
   resolveStudentDailySchedule,
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
-import { resolveKepalaUnitName } from '../utils/officials';
+import { resolveAdvisorSignatureUrl, resolveKepalaUnitName } from '../utils/officials';
 import { getThemeStyles, mergeTemplateConfig } from '../utils/theme';
+import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { MdaLogo } from './MdaLogo';
 
 const A4_WIDTH_PX = 794;
@@ -141,6 +142,14 @@ const AutoFitPageContent: React.FC<{
 };
 
 async function waitForImagesInElement(el: HTMLElement): Promise<void> {
+  // Wait briefly if any EnhancedSignatureImage is still processing auto-crop/enhancement
+  const deadline = Date.now() + 1200;
+  while (Date.now() < deadline) {
+    const pendingEnhance = el.querySelector('img[data-enhancing="true"]');
+    if (!pendingEnhance) break;
+    await new Promise((r) => window.setTimeout(r, 40));
+  }
+
   const imgs = Array.from(el.querySelectorAll('img'));
   await Promise.all(
     imgs.map((img) => {
@@ -316,29 +325,32 @@ function countWrappedLines(text: string, charsPerLine: number): number {
 function estimateJournalTableRowHeightPx(log: InternDailyLog): number {
   const col1Lines = 4; // Date + Sholat/Amal
   const subbabCount = Array.isArray(log.completedSubbabIds) ? log.completedSubbabIds.length : 0;
-  const col2Height = (log.divisionName ? 20 : 0) + (subbabCount > 0 ? Math.ceil(subbabCount / 2) * 15 + 12 : 20);
+  const col2Height =
+    (log.divisionName ? 18 : 0) + (subbabCount > 0 ? Math.ceil(subbabCount / 2) * 13 + 10 : 14);
 
   const tilawahHalaman = resolveLogTilawahHalaman(log);
   let blockLinesHeight = 0;
   for (const def of INTERN_HOURLY_BLOCK_DEFS) {
     const val = (log.hourlyBlocks?.[def.key] || '').trim();
     if (!val) continue;
-    const lines = Math.max(1, countWrappedLines(val, 32));
-    blockLinesHeight += lines * 14.5 + 5;
+    const lines = Math.max(1, countWrappedLines(`[${def.timeRange}] ${val}`, 44));
+    blockLinesHeight += lines * 13.5 + 4;
   }
   if ((log.kejadianPenting || '').trim()) {
-    blockLinesHeight += Math.max(1, countWrappedLines(log.kejadianPenting || '', 30)) * 14.5 + 16;
+    blockLinesHeight +=
+      Math.max(1, countWrappedLines(`Kejadian Penting: ${log.kejadianPenting}`, 42)) * 12.5 + 10;
   }
   if ((log.catatanPembimbing || '').trim()) {
-    blockLinesHeight += Math.max(1, countWrappedLines(log.catatanPembimbing || '', 30)) * 14.5 + 16;
+    blockLinesHeight +=
+      Math.max(1, countWrappedLines(`Catatan Pembimbing: ${log.catatanPembimbing}`, 42)) * 12.5 + 10;
   }
-  if (blockLinesHeight === 0 && tilawahHalaman === 0) blockLinesHeight = 26;
+  if (blockLinesHeight === 0 && tilawahHalaman === 0) blockLinesHeight = 20;
 
   const fotoCount = Array.isArray(log.fotoUrls) ? log.fotoUrls.filter(Boolean).slice(0, 2).length : 0;
-  const videoHeight = normalizeExternalMediaUrl(log.videoUrl) ? 30 : 0;
-  const col5Height = (fotoCount > 0 ? 66 : 0) + videoHeight;
+  const videoHeight = normalizeExternalMediaUrl(log.videoUrl) ? 26 : 0;
+  const col5Height = (fotoCount > 0 ? 54 : 0) + videoHeight;
 
-  return Math.max(col1Lines * 14.5 + 14, col2Height, blockLinesHeight, col5Height) + 22;
+  return Math.max(col1Lines * 12.5 + 12, col2Height, blockLinesHeight, col5Height) + 16;
 }
 
 const DIVISION_DENSITY_TIERS = [
@@ -480,13 +492,19 @@ interface InternPageSpec {
   showSignature: boolean;
 }
 
+interface JournalPageChunk {
+  logs: InternDailyLog[];
+  showSignature: boolean;
+}
+
 function buildInternPdfPages(
   logs: InternDailyLog[],
   relevantDivisions: InternDivision[],
-  placement: InternStudentPlacement
+  placement: InternStudentPlacement,
+  measuredJournalChunks?: JournalPageChunk[] | null
 ): InternPageSpec[] {
-  const pageBudget = 785;
-  const signatureNeededPx = 216;
+  const pageBudget = 865;
+  const signatureNeededPx = 190;
 
   const pages: InternPageSpec[] = [
     {
@@ -543,11 +561,22 @@ function buildInternPdfPages(
     return pages;
   }
 
+  if (measuredJournalChunks && measuredJournalChunks.length > 0) {
+    for (const chunk of measuredJournalChunks) {
+      pages.push({
+        type: 'journal',
+        logs: chunk.logs,
+        showSignature: chunk.showSignature,
+      });
+    }
+    return pages;
+  }
+
   let currentLogs: InternDailyLog[] = [];
-  let usedPx = 44; // Section pill + table header
+  let usedPx = 66; // Section pill + table header
 
   for (const log of logs) {
-    const rowH = Math.min(pageBudget - 48, estimateJournalTableRowHeightPx(log));
+    const rowH = Math.min(pageBudget - 68, estimateJournalTableRowHeightPx(log));
     if (currentLogs.length > 0 && usedPx + rowH > pageBudget) {
       pages.push({
         type: 'journal',
@@ -555,7 +584,7 @@ function buildInternPdfPages(
         showSignature: false,
       });
       currentLogs = [log];
-      usedPx = 44 + rowH;
+      usedPx = 66 + rowH;
     } else {
       currentLogs.push(log);
       usedPx += rowH;
@@ -808,6 +837,14 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
   const [exportProgress, setExportProgress] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const pageRefs = useRef<(HTMLElement | null)[]>([]);
+  const journalMeasureWrapperRef = useRef<HTMLDivElement | null>(null);
+  const journalMeasureTbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const signatureMeasureRef = useRef<HTMLDivElement | null>(null);
+  const footerMeasureRef = useRef<HTMLDivElement | null>(null);
+  const [measuredJournalState, setMeasuredJournalState] = useState<{
+    key: string;
+    chunks: JournalPageChunk[];
+  } | null>(null);
 
   useEffect(() => {
     const handleResize = () =>
@@ -1043,14 +1080,124 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
     profile?.kompetensiMagang,
   ]);
 
+  const journalMeasureFingerprint = useMemo(
+    () =>
+      [
+        student?.id || '',
+        studentLogs
+          .map(
+            (l) =>
+              `${l.id}:${l.updatedAt || ''}:${(l.catatanPembimbing || '').length}:${(l.fotoUrls || []).length}`
+          )
+          .join('|'),
+        trackerItems.length,
+        tpl.pesanPenutupHalaman2 || '',
+        tpl.alamat || '',
+        profile?.pembimbingNama || '',
+      ].join('::'),
+    [student?.id, studentLogs, trackerItems.length, tpl.pesanPenutupHalaman2, tpl.alamat, profile?.pembimbingNama]
+  );
+
+  useLayoutEffect(() => {
+    if (!student || studentLogs.length === 0) {
+      if (measuredJournalState !== null) {
+        setMeasuredJournalState(null);
+      }
+      return;
+    }
+
+    const computeMeasuredChunks = () => {
+      const wrapperEl = journalMeasureWrapperRef.current;
+      const tbodyEl = journalMeasureTbodyRef.current;
+      const sigEl = signatureMeasureRef.current;
+      const footerEl = footerMeasureRef.current;
+      if (!wrapperEl || !tbodyEl) return;
+
+      const wrapperTop = wrapperEl.getBoundingClientRect().top;
+      const tbodyTop = tbodyEl.getBoundingClientRect().top;
+      const headerPlusTheadH = Math.max(120, Math.round(tbodyTop - wrapperTop));
+      const footerH = footerEl ? Math.round(footerEl.getBoundingClientRect().height) : 60;
+      const sigH = sigEl ? Math.round(sigEl.getBoundingClientRect().height) : 176;
+
+      // 1123px A4 - footer - AutoFit wrapper chrome (pt-3.5+pb-2.5+border+bar = 29px) - content padding (pt-3.5+pb-3 = 26px) - 10px breathing margin
+      const safePageContentBudget = Math.max(700, A4_HEIGHT_PX - footerH - 55 - 10);
+
+      const rowNodes = Array.from(tbodyEl.children) as HTMLElement[];
+      if (rowNodes.length !== studentLogs.length) return;
+
+      const chunks: JournalPageChunk[] = [];
+      let currentLogs: InternDailyLog[] = [];
+      let currentY = headerPlusTheadH;
+
+      for (let i = 0; i < studentLogs.length; i++) {
+        const rowH = Math.ceil(rowNodes[i].getBoundingClientRect().height);
+        if (currentLogs.length > 0 && currentY + rowH > safePageContentBudget) {
+          chunks.push({ logs: currentLogs, showSignature: false });
+          currentLogs = [studentLogs[i]];
+          currentY = headerPlusTheadH + rowH;
+        } else {
+          currentLogs.push(studentLogs[i]);
+          currentY += rowH;
+        }
+      }
+
+      if (currentLogs.length > 0) {
+        // SignatureBlock includes mt-3 (12px) gap above it
+        const fitsSignatureOnLastJournalPage = currentY + sigH + 12 <= safePageContentBudget;
+        chunks.push({
+          logs: currentLogs,
+          showSignature: fitsSignatureOnLastJournalPage,
+        });
+        if (!fitsSignatureOnLastJournalPage) {
+          chunks.push({
+            logs: [],
+            showSignature: true,
+          });
+        }
+      }
+
+      const nextSig = chunks
+        .map((c) => `${c.logs.map((l) => l.id).join(',')}:${c.showSignature ? 1 : 0}`)
+        .join('|');
+      const prevSig =
+        measuredJournalState?.key === journalMeasureFingerprint
+          ? measuredJournalState.chunks
+              .map((c) => `${c.logs.map((l) => l.id).join(',')}:${c.showSignature ? 1 : 0}`)
+              .join('|')
+          : '';
+
+      if (nextSig !== prevSig) {
+        setMeasuredJournalState({
+          key: journalMeasureFingerprint,
+          chunks,
+        });
+      }
+    };
+
+    computeMeasuredChunks();
+    let cancelled = false;
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) computeMeasuredChunks();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [journalMeasureFingerprint, student, studentLogs]);
+
+  const activeMeasuredChunks =
+    measuredJournalState?.key === journalMeasureFingerprint ? measuredJournalState.chunks : null;
+
   const pages = useMemo(
     () =>
       buildInternPdfPages(
         studentLogs,
         relevantDivInfo.divisions,
-        studentPlacement
+        studentPlacement,
+        activeMeasuredChunks
       ),
-    [studentLogs, relevantDivInfo.divisions, studentPlacement]
+    [studentLogs, relevantDivInfo.divisions, studentPlacement, activeMeasuredChunks]
   );
 
   if (!student) {
@@ -1246,6 +1393,16 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
       student.waliKelasNama ||
       'Pembimbing PKL';
 
+    const advisorSignature = resolveAdvisorSignatureUrl({
+      pembimbingName,
+      teachers: db.teachers,
+      periods: db.periods,
+      waliKelasId: student.waliKelasId,
+      waliKelasNama: student.waliKelasNama,
+      profilePembimbingTtdUrl: profile?.pembimbingTtdUrl,
+      externalAdvisorSignatures: programConfig.externalAdvisorSignatures,
+    });
+
     return (
       <div className="mt-3 border border-[#0f766e]/50 bg-white rounded-lg overflow-hidden">
         <div className="bg-[#f0fdf4] border-b border-emerald-200/80 px-4 py-1.5 flex items-center justify-between text-[10px]">
@@ -1268,7 +1425,17 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
               <div className="font-semibold text-slate-800">Peserta Magang</div>
             </div>
             <div className="flex flex-col items-center">
-              <div className="h-16 w-[160px]" />
+              <div className="h-16 w-[160px] flex items-center justify-center mb-1">
+                {profile?.santriTtdUrl && (
+                  <EnhancedSignatureImage
+                    src={profile.santriTtdUrl}
+                    alt={`TTD ${student.nama}`}
+                    mode="signature"
+                    maxWidth={240}
+                    className="max-h-16 max-w-[160px] w-auto h-auto object-contain"
+                  />
+                )}
+              </div>
               <div className="font-bold text-slate-900 underline break-words max-w-[190px]">
                 {student.nama}
               </div>
@@ -1284,7 +1451,17 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
               <div className="font-semibold text-slate-800">Pembimbing PKL</div>
             </div>
             <div className="flex flex-col items-center">
-              <div className="h-16 w-[160px]" />
+              <div className="h-16 w-[160px] flex items-center justify-center mb-1">
+                {advisorSignature.ttdUrl && (
+                  <EnhancedSignatureImage
+                    src={advisorSignature.ttdUrl}
+                    alt={`TTD ${pembimbingName}`}
+                    mode="signature"
+                    maxWidth={240}
+                    className="max-h-16 max-w-[160px] w-auto h-auto object-contain"
+                  />
+                )}
+              </div>
               <div className="font-bold text-slate-900 underline break-words max-w-[190px]">
                 {pembimbingName}
               </div>
@@ -1300,11 +1477,12 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
             <div className="flex flex-col items-center">
               <div className="h-16 w-[160px] flex items-center justify-center mb-1">
                 {activePeriod?.ttdKepalaUnitUrl && (
-                  <img
-                    src={normalizeDisplayImageUrl(activePeriod.ttdKepalaUnitUrl)}
+                  <EnhancedSignatureImage
+                    src={activePeriod.ttdKepalaUnitUrl}
                     alt="TTD Kepala Unit"
-                    referrerPolicy="no-referrer"
-                    className="max-h-16 max-w-[160px] w-auto h-auto object-contain mix-blend-multiply"
+                    mode="signature"
+                    maxWidth={240}
+                    className="max-h-16 max-w-[160px] w-auto h-auto object-contain"
                   />
                 )}
               </div>
@@ -2468,6 +2646,209 @@ export const PrintableInternReportView: React.FC<PrintableInternReportViewProps>
           );
         })}
       </div>
+
+      {/* Off-screen exact-width DOM measurement block for dense A4 Daily Journal pagination */}
+      {studentLogs.length > 0 && (
+        <div
+          aria-hidden="true"
+          className="no-print pointer-events-none fixed left-[-99999px] top-0 opacity-0"
+          style={{ width: `${A4_WIDTH_PX}px`, fontFamily: PDF_FONT_FAMILY }}
+        >
+          <div className="px-4">
+            <div className="border border-transparent px-5">
+              <div ref={journalMeasureWrapperRef} className="space-y-3.5 min-w-0">
+                <div className="flex items-center justify-between gap-4 pb-3.5 border-b-[1.5px] border-slate-300">
+                  <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
+                  <div className="text-right leading-snug min-w-0">
+                    <div className="font-bold text-[14.5px] text-slate-900 uppercase leading-tight">
+                      LAPORAN PERTANGGUNGJAWABAN (LPJ) MAGANG &amp; MUTABAAH IBADAH
+                    </div>
+                    <div className="text-[11px] font-bold text-[#0099e5] mt-0.5">
+                      {tpl.namaLembaga} · {tpl.namaPesantren}
+                    </div>
+                    <div className="text-[10.5px] text-slate-700 tabular-nums mt-0.5">
+                      Nama Santri:{' '}
+                      <span className="font-bold text-slate-950">{student.nama}</span> ·{' '}
+                      {student.nisnMda} ({student.kelas}) ·{' '}
+                      <span className="font-bold text-[#064e3b]">Hal. 1 dari 1</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className="inline-block text-slate-950 font-bold text-[11px] px-4 py-1 rounded-full tracking-wide"
+                      style={{ backgroundColor: SECTION_PILL_BLUE }}
+                    >
+                      CATATAN JURNAL HARIAN SANTRI
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-600 tabular-nums shrink-0">
+                      0 entri pada halaman ini · Total {studentLogs.length} hari
+                    </div>
+                  </div>
+
+                  <table className="w-full table-fixed border-collapse text-[10px] bg-white">
+                    <thead>
+                      <tr className="bg-[#5E746C] text-white text-left">
+                        <th className="border border-slate-400 px-2.5 py-2 w-[14%]">Tanggal</th>
+                        <th className="border border-slate-400 px-2.5 py-2 w-[20%]">
+                          Divisi &amp; Subbab
+                        </th>
+                        <th className="border border-slate-400 px-2.5 py-2 w-[35%]">
+                          Kegiatan &amp; Catatan Penting
+                        </th>
+                        <th className="border border-slate-400 px-2 py-2 text-center w-[11%]">
+                          Tilawah
+                        </th>
+                        <th className="border border-slate-400 px-2.5 py-2 w-[20%]">
+                          Dokumentasi Foto / Link Video
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody ref={journalMeasureTbodyRef}>
+                      {studentLogs.map((log, lIdx) => {
+                        const sholatYes = sholatItems.filter(
+                          (it) => log.trackerResults?.[it.id] === 'yes'
+                        ).length;
+                        const otherYes = nonSholatItems.filter(
+                          (it) => log.trackerResults?.[it.id] === 'yes'
+                        ).length;
+                        const logTilawahHalaman = resolveLogTilawahHalaman(log);
+                        const logFotos = Array.isArray(log.fotoUrls)
+                          ? log.fotoUrls.filter(Boolean).slice(0, 2)
+                          : [];
+                        const logVideoUrl = normalizeExternalMediaUrl(log.videoUrl);
+
+                        return (
+                          <tr
+                            key={`measure-${log.id}`}
+                            className={lIdx % 2 === 1 ? 'bg-[#f4faf7]' : 'bg-white'}
+                          >
+                            <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1 break-words">
+                              <div className="font-bold text-slate-950 leading-tight">
+                                {formatTanggalShort(log.tanggal)}
+                              </div>
+                              <div className="text-[9px] text-slate-500 leading-tight">
+                                {formatTanggalIndonesia(log.tanggal).split(',')[0]}
+                              </div>
+                              <div className="text-[9px] tabular-nums text-slate-700 pt-0.5 leading-tight">
+                                <div>
+                                  Sholat:{' '}
+                                  <strong className="text-emerald-700">
+                                    {sholatYes}/{sholatItems.length}
+                                  </strong>
+                                </div>
+                                <div>
+                                  Amal:{' '}
+                                  <strong className="text-emerald-700">
+                                    {otherYes}/{nonSholatItems.length}
+                                  </strong>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1 break-words">
+                              <div className="font-bold text-slate-900 leading-snug">
+                                {log.divisionName || '-'}
+                              </div>
+                              {Array.isArray(log.completedSubbabIds) &&
+                                log.completedSubbabIds.length > 0 && (
+                                  <div className="text-[9px] text-slate-700 leading-snug break-words">
+                                    {log.completedSubbabIds
+                                      .map((sid) => `✓ ${subbabNameById.get(sid) || sid}`)
+                                      .join(', ')}
+                                  </div>
+                                )}
+                            </td>
+
+                            <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1 break-words">
+                              {INTERN_HOURLY_BLOCK_DEFS.map((def) => {
+                                const text = (log.hourlyBlocks?.[def.key] || '').trim();
+                                if (!text) return null;
+                                return (
+                                  <div key={def.key} className="leading-snug break-words">
+                                    <span className="font-bold text-[#064e3b] tabular-nums">
+                                      [{def.timeRange}]
+                                    </span>{' '}
+                                    <span className="text-[#1e293b]">{text}</span>
+                                  </div>
+                                );
+                              })}
+
+                              {(log.kejadianPenting || '').trim() && (
+                                <div className="text-[9px] text-amber-950 bg-amber-50/70 border border-amber-200 rounded px-1.5 py-0.5 leading-snug break-words">
+                                  <strong>Kejadian Penting:</strong> {log.kejadianPenting}
+                                </div>
+                              )}
+
+                              {(log.catatanPembimbing || '').trim() && (
+                                <div className="text-[9px] text-emerald-950 bg-[#f0fdf4] border border-emerald-200 rounded px-1.5 py-0.5 leading-snug break-words">
+                                  <strong>Catatan Pembimbing:</strong> {log.catatanPembimbing}
+                                </div>
+                              )}
+
+                              {!INTERN_HOURLY_BLOCK_DEFS.some((def) =>
+                                (log.hourlyBlocks?.[def.key] || '').trim()
+                              ) &&
+                                !(log.kejadianPenting || '').trim() &&
+                                !(log.catatanPembimbing || '').trim() && (
+                                  <span className="text-slate-400">-</span>
+                                )}
+                            </td>
+
+                            <td className="border border-slate-300 px-2 py-2 text-center align-top tabular-nums font-bold">
+                              {logTilawahHalaman > 0 ? (
+                                <span className="text-[#047857]">{logTilawahHalaman} Hal</span>
+                              ) : (
+                                <span className="text-slate-400 font-normal">-</span>
+                              )}
+                            </td>
+
+                            <td className="border border-slate-300 px-2.5 py-2 align-top space-y-1.5 break-words">
+                              {logFotos.length > 0 && (
+                                <div
+                                  className={`grid gap-1 ${
+                                    logFotos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
+                                  }`}
+                                >
+                                  {logFotos.map((_, fIdx) => (
+                                    <div
+                                      key={`measure-${log.id}-foto-${fIdx}`}
+                                      className="rounded border border-slate-300 bg-slate-50 h-[50px]"
+                                    />
+                                  ))}
+                                </div>
+                              )}
+
+                              {logVideoUrl && (
+                                <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0E2228] text-white text-[9px] font-bold">
+                                  Video ↗
+                                </span>
+                              )}
+
+                              {logFotos.length === 0 && !logVideoUrl && (
+                                <span className="text-slate-400">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div ref={signatureMeasureRef}>
+                <SignatureBlock />
+              </div>
+            </div>
+          </div>
+          <div ref={footerMeasureRef}>
+            <MdaInternFooter pageNum={1} totalPages={1} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

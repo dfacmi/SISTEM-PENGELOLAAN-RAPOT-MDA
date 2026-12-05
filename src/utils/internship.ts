@@ -30,6 +30,8 @@ export const INTERN_PROGRAM_CONFIG_CARRIER_ID = '__MDA_INTERN_PROGRAM_CONFIG__';
 export const GRADE_WEIGHTS_CONFIG_CARRIER_ID = '__MDA_GRADE_WEIGHTS_CONFIG__';
 export const TRACKER_ITEMS_CONFIG_CARRIER_ID = '__MDA_TRACKER_ITEMS_CONFIG__';
 export const SIGNATURE_CONFIG_CARRIER_ID = '__MDA_SIGNATURE_CONFIG__';
+export const SANTRI_TTD_CARRIER_PREFIX = '__MDA_SANTRI_TTD__';
+export const ADVISOR_TTD_CARRIER_PREFIX = '__MDA_ADVISOR_TTD__';
 
 export function isSystemConfigCarrierProfile(
   p?: Partial<InternProfile> | null
@@ -1041,11 +1043,31 @@ export function normalizeInternProgram(
     }
   }
 
+  const externalAdvisorSignatures: Record<string, string> = {};
+  const rawExternalSigs =
+    raw?.externalAdvisorSignatures &&
+    typeof raw.externalAdvisorSignatures === 'object' &&
+    !Array.isArray(raw.externalAdvisorSignatures)
+      ? raw.externalAdvisorSignatures
+      : !raw?.externalAdvisorSignatures && fallback.externalAdvisorSignatures
+        ? fallback.externalAdvisorSignatures
+        : {};
+  for (const [k, v] of Object.entries(rawExternalSigs)) {
+    const cleanKey = String(k || '').trim().slice(0, 120);
+    const cleanUrl = typeof v === 'string' ? v.trim() : '';
+    if (cleanKey && cleanUrl && cleanUrl.length <= 45000) {
+      externalAdvisorSignatures[cleanKey] = cleanUrl;
+    }
+  }
+
   return {
     dailySchedule: safeDailySchedule,
     divisions: finalDivisions,
     groupConfigs,
     studentPlacements,
+    ...(Object.keys(externalAdvisorSignatures).length > 0
+      ? { externalAdvisorSignatures }
+      : {}),
   };
 }
 
@@ -1289,11 +1311,43 @@ export function buildInternProgramCarrierProfile(
   programConfig?: InternProgramConfig | null
 ): InternProfile {
   const safeProgram = normalizeInternProgram(programConfig, DEFAULT_INTERN_PROGRAM_CONFIG);
+  const { externalAdvisorSignatures: _extSigs, ...compactProgram } = safeProgram;
   return encodeConfigCarrierProfile(
     INTERN_PROGRAM_CONFIG_CARRIER_ID,
     'MDA_INTERN_PROGRAM_CONFIG_V1',
-    safeProgram
+    compactProgram
   );
+}
+
+export function buildSantriSignatureCarrierProfile(
+  studentId: string,
+  ttdUrl: string
+): InternProfile {
+  const cleanId = String(studentId || '').trim();
+  const carrierId = `${SANTRI_TTD_CARRIER_PREFIX}${cleanId}`;
+  return encodeConfigCarrierProfile(carrierId, 'MDA_SANTRI_TTD_V1', {
+    studentId: cleanId,
+    ttdUrl: String(ttdUrl || '').trim(),
+  });
+}
+
+export function buildAdvisorSignatureCarrierProfile(
+  advisorKey: string,
+  advisorName: string,
+  ttdUrl: string
+): InternProfile {
+  const cleanKey = String(advisorKey || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 80);
+  const carrierId = `${ADVISOR_TTD_CARRIER_PREFIX}${cleanKey}`;
+  return encodeConfigCarrierProfile(carrierId, 'MDA_ADVISOR_TTD_V1', {
+    advisorKey: cleanKey,
+    advisorName: String(advisorName || cleanKey).trim().slice(0, 120),
+    ttdUrl: String(ttdUrl || '').trim(),
+  });
 }
 
 export function buildGradeWeightsCarrierProfile(
@@ -1365,7 +1419,12 @@ export function extractConfigCarriersFromProfiles(
   templateConfig: BrandingTemplateConfig;
 } {
   const list = Array.isArray(rawProfiles) ? rawProfiles : [];
-  const cleanProfiles: InternProfile[] = [];
+  const rawNonCarrierProfiles: InternProfile[] = [];
+  const santriTtdByStudentId = new Map<string, { ttdUrl: string; updatedAt: string }>();
+  const externalAdvisorSignatures: Record<string, string> = {
+    ...(baseTemplate.internProgramConfig?.externalAdvisorSignatures || {}),
+  };
+
   let nextTpl: BrandingTemplateConfig = {
     ...baseTemplate,
     internProgramConfig: normalizeInternProgram(
@@ -1377,7 +1436,7 @@ export function extractConfigCarriersFromProfiles(
   for (const p of list) {
     if (!p || typeof p !== 'object') continue;
     if (!isSystemConfigCarrierProfile(p)) {
-      cleanProfiles.push(p);
+      rawNonCarrierProfiles.push(p);
       continue;
     }
     const cid = String(p.studentId || p.id || '').trim();
@@ -1387,8 +1446,49 @@ export function extractConfigCarriersFromProfiles(
     if (cid === INTERN_PROGRAM_CONFIG_CARRIER_ID) {
       nextTpl = {
         ...nextTpl,
-        internProgramConfig: normalizeInternProgram(decoded, nextTpl.internProgramConfig),
+        internProgramConfig: normalizeInternProgram(
+          {
+            ...decoded,
+            externalAdvisorSignatures: {
+              ...externalAdvisorSignatures,
+              ...(decoded.externalAdvisorSignatures &&
+              typeof decoded.externalAdvisorSignatures === 'object'
+                ? decoded.externalAdvisorSignatures
+                : {}),
+            },
+          },
+          nextTpl.internProgramConfig
+        ),
       };
+    } else if (cid.startsWith(SANTRI_TTD_CARRIER_PREFIX)) {
+      const targetStudentId = String(
+        decoded.studentId || cid.slice(SANTRI_TTD_CARRIER_PREFIX.length)
+      ).trim();
+      if (targetStudentId) {
+        const nextUrl = typeof decoded.ttdUrl === 'string' ? decoded.ttdUrl.trim() : '';
+        const prevEntry = santriTtdByStudentId.get(targetStudentId);
+        const curUpdated = String(p.updatedAt || '');
+        if (!prevEntry || curUpdated >= prevEntry.updatedAt) {
+          santriTtdByStudentId.set(targetStudentId, {
+            ttdUrl: nextUrl,
+            updatedAt: curUpdated,
+          });
+        }
+      }
+    } else if (cid.startsWith(ADVISOR_TTD_CARRIER_PREFIX)) {
+      const targetKey = String(
+        decoded.advisorKey || cid.slice(ADVISOR_TTD_CARRIER_PREFIX.length)
+      )
+        .trim()
+        .toLowerCase();
+      if (targetKey) {
+        const nextUrl = typeof decoded.ttdUrl === 'string' ? decoded.ttdUrl.trim() : '';
+        if (nextUrl) {
+          externalAdvisorSignatures[targetKey] = nextUrl;
+        } else {
+          delete externalAdvisorSignatures[targetKey];
+        }
+      }
     } else if (cid === GRADE_WEIGHTS_CONFIG_CARRIER_ID) {
       if (decoded.gradeWeights && typeof decoded.gradeWeights === 'object') {
         nextTpl = {
@@ -1448,6 +1548,47 @@ export function extractConfigCarriersFromProfiles(
     }
   }
 
+  const seenStudentIds = new Set<string>();
+  const cleanProfiles: InternProfile[] = rawNonCarrierProfiles.map((p) => {
+    seenStudentIds.add(p.studentId);
+    const carrierTtd = santriTtdByStudentId.get(p.studentId);
+    if (carrierTtd !== undefined) {
+      return {
+        ...p,
+        santriTtdUrl: carrierTtd.ttdUrl,
+      };
+    }
+    return p;
+  });
+
+  for (const [sid, entry] of santriTtdByStudentId.entries()) {
+    if (!seenStudentIds.has(sid) && entry.ttdUrl) {
+      cleanProfiles.push({
+        id: sid,
+        studentId: sid,
+        tempatMagang: '',
+        waktuMagang: '',
+        kompetensiMagang: '',
+        incomeMagangRp: 0,
+        pembimbingNama: '',
+        santriTtdUrl: entry.ttdUrl,
+        updatedAt: entry.updatedAt || new Date().toISOString(),
+      });
+    }
+  }
+
+  const cleanedExtMap: Record<string, string> = {};
+  for (const [k, v] of Object.entries(externalAdvisorSignatures)) {
+    if (k && v && v.trim()) cleanedExtMap[k] = v.trim();
+  }
+  nextTpl = {
+    ...nextTpl,
+    internProgramConfig: normalizeInternProgram({
+      ...nextTpl.internProgramConfig,
+      externalAdvisorSignatures: cleanedExtMap,
+    }),
+  };
+
   return {
     cleanProfiles,
     templateConfig: nextTpl,
@@ -1458,12 +1599,29 @@ export function embedConfigCarriersInProfiles(
   profiles: InternProfile[] | undefined,
   templateConfig?: BrandingTemplateConfig | null
 ): InternProfile[] {
-  const cleanProfiles = (Array.isArray(profiles) ? profiles : []).filter(
+  const rawList = (Array.isArray(profiles) ? profiles : []).filter(
     (p) => !isSystemConfigCarrierProfile(p)
   );
+  const cleanProfiles: InternProfile[] = rawList.map((p) => {
+    const { santriTtdUrl: _s, pembimbingTtdUrl: _pt, ...rest } = p;
+    return rest;
+  });
   const carriers: InternProfile[] = [
     buildInternProgramCarrierProfile(templateConfig?.internProgramConfig),
   ];
+  for (const p of rawList) {
+    const cleanTtd = typeof p.santriTtdUrl === 'string' ? p.santriTtdUrl.trim() : '';
+    if (cleanTtd) {
+      carriers.push(buildSantriSignatureCarrierProfile(p.studentId, cleanTtd));
+    }
+  }
+  const extSigs = templateConfig?.internProgramConfig?.externalAdvisorSignatures || {};
+  for (const [key, url] of Object.entries(extSigs)) {
+    const cleanUrl = typeof url === 'string' ? url.trim() : '';
+    if (key && cleanUrl) {
+      carriers.push(buildAdvisorSignatureCarrierProfile(key, key, cleanUrl));
+    }
+  }
   if (templateConfig?.gradeWeights || templateConfig?.subjectGradeWeights) {
     carriers.push(
       buildGradeWeightsCarrierProfile(

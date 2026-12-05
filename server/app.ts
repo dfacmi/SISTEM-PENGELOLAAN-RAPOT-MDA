@@ -56,6 +56,7 @@ import {
   upsertCbtAttemptInAppsScript,
   upsertInternDailyLogInAppsScript,
   upsertInternProfileInAppsScript,
+  upsertInternSignatureInAppsScript,
   upsertPeriodInAppsScript,
   upsertPortfolioInAppsScript,
   upsertPortfoliosBatchInAppsScript,
@@ -2472,6 +2473,102 @@ export function createApiApp(): express.Express {
       });
     } catch (err: any) {
       res.status(502).json({ error: err.message || 'Gagal menyimpan profil magang.' });
+    }
+  });
+
+  app.post('/api/internship/signature/upsert', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const session = req.session!;
+      if (session.portalMode === 'cbt') {
+        res.status(403).json({ error: 'Jalur CBT Lockdown tidak dapat mengubah tanda tangan.' });
+        return;
+      }
+      const appsScript = resolveAppsScriptConfig();
+      if (!appsScript.configured) {
+        res.status(503).json({ error: 'Google Apps Script belum terhubung.' });
+        return;
+      }
+
+      const { kind, studentId, advisorName, ttdUrl } = req.body as {
+        kind?: 'santri' | 'advisor';
+        studentId?: string;
+        advisorName?: string;
+        ttdUrl?: string;
+      };
+
+      const cleanUrl = String(ttdUrl || '').trim();
+      if (
+        cleanUrl &&
+        (!/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(cleanUrl) ||
+          cleanUrl.length > 12000)
+      ) {
+        res.status(400).json({
+          error:
+            'Format atau ukuran tanda tangan digital tidak valid (maksimal 12.000 karakter WebP/PNG).',
+        });
+        return;
+      }
+
+      if (kind === 'advisor') {
+        if (session.role !== 'admin' && session.role !== 'guru') {
+          res.status(403).json({
+            error: 'Hanya Admin atau Pembimbing yang dapat mengatur tanda tangan Pembimbing PKL.',
+          });
+          return;
+        }
+        const cleanName = String(advisorName || '').trim().slice(0, 120);
+        if (!cleanName) {
+          res.status(400).json({ error: 'Nama Pembimbing PKL tidak boleh kosong.' });
+          return;
+        }
+        const saved = await upsertInternSignatureInAppsScript(
+          appsScript.url,
+          appsScript.secret,
+          { kind: 'advisor', advisorName: cleanName, ttdUrl: cleanUrl }
+        );
+        res.json({ data: scopeDatabaseForSession(saved.db, session) });
+        return;
+      }
+
+      if (kind !== 'santri') {
+        res.status(400).json({ error: 'Jenis tanda tangan digital tidak valid.' });
+        return;
+      }
+
+      const sid = String(studentId || '').trim().slice(0, 80);
+      if (!sid) {
+        res.status(400).json({ error: 'ID Santri tidak boleh kosong.' });
+        return;
+      }
+      if (session.role === 'santri_ortu' && (!session.studentId || session.studentId !== sid)) {
+        res.status(403).json({
+          error: 'Anda hanya dapat menyimpan tanda tangan digital milik Anda sendiri.',
+        });
+        return;
+      }
+
+      const currentDb = await readDatabaseFromAppsScript(appsScript.url);
+      const targetStudent = currentDb.students.find((s) => s.id === sid);
+      if (!targetStudent) {
+        res.status(404).json({ error: 'Data santri tidak ditemukan.' });
+        return;
+      }
+      if (session.role === 'guru') {
+        const teacher = currentDb.teachers.find((t) => t.id === session.teacherId);
+        if (!isTeacherAuthorizedForStudent(teacher, targetStudent)) {
+          res.status(403).json({ error: 'Anda tidak memiliki akses ke kelas santri ini.' });
+          return;
+        }
+      }
+
+      const saved = await upsertInternSignatureInAppsScript(
+        appsScript.url,
+        appsScript.secret,
+        { kind: 'santri', studentId: sid, ttdUrl: cleanUrl }
+      );
+      res.json({ data: scopeDatabaseForSession(saved.db, session) });
+    } catch (err: any) {
+      res.status(502).json({ error: err.message || 'Gagal menyimpan tanda tangan digital.' });
     }
   });
 

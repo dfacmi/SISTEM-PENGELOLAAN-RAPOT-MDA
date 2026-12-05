@@ -89,6 +89,7 @@ import {
   uploadAssetToDriveViaServer,
   upsertInternDailyLogOnServer,
   upsertInternProfileOnServer,
+  upsertInternSignatureOnServer,
   upsertPeriodOnServer,
   upsertPortfolioOnServer,
   upsertPortfoliosBatchOnServer,
@@ -1640,6 +1641,68 @@ export default function App() {
     } catch (err: any) {
       setSyncState('error');
       showToast('err', err.message || 'Gagal menyimpan profil magang.');
+      return false;
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleSaveInternSignature = async (
+    params:
+      | { kind: 'santri'; studentId: string; ttdUrl: string }
+      | { kind: 'advisor'; advisorName: string; ttdUrl: string }
+  ): Promise<boolean> => {
+    if (previewSampleMode) {
+      if (params.kind === 'santri') {
+        setDb((prev) => {
+          const list = prev.internProfiles || [];
+          const exists = list.some((p) => p.studentId === params.studentId);
+          return {
+            ...prev,
+            internProfiles: exists
+              ? list.map((p) =>
+                  p.studentId === params.studentId
+                    ? { ...p, santriTtdUrl: params.ttdUrl, updatedAt: new Date().toISOString() }
+                    : p
+                )
+              : [
+                  ...list,
+                  {
+                    id: params.studentId,
+                    studentId: params.studentId,
+                    tempatMagang: '',
+                    waktuMagang: '',
+                    kompetensiMagang: '',
+                    incomeMagangRp: 0,
+                    pembimbingNama: '',
+                    santriTtdUrl: params.ttdUrl,
+                    updatedAt: new Date().toISOString(),
+                  },
+                ],
+          };
+        });
+      }
+      showToast('ok', 'Tanda tangan digital diperbarui di mode pratinjau.');
+      return true;
+    }
+
+    if (!ensureOnlineForWrite()) return false;
+    setIsSyncing(true);
+    setSyncState('saving');
+    try {
+      const res = await upsertInternSignatureOnServer(params);
+      applyServerDatabase(res.data);
+      setSyncState('saved');
+      showToast(
+        'ok',
+        params.ttdUrl
+          ? 'Tanda tangan digital PKL berhasil disimpan ke Google Sheets.'
+          : 'Tanda tangan digital PKL berhasil dihapus.'
+      );
+      return true;
+    } catch (err: any) {
+      setSyncState('error');
+      showToast('err', err?.message || 'Gagal menyimpan tanda tangan digital PKL.');
       return false;
     } finally {
       setIsSyncing(false);
@@ -3822,6 +3885,13 @@ export default function App() {
                 isBusy={isSyncing}
                 onSaveInternProfile={handleSaveInternProfile}
                 onSaveDailyLog={handleSaveInternDailyLog}
+                onSaveInternSignature={(ttdUrl) =>
+                  handleSaveInternSignature({
+                    kind: 'santri',
+                    studentId: lockedStudentId || selectedStudentId,
+                    ttdUrl,
+                  })
+                }
                 onOpenPrintInternReport={(id) => setInternReportStudentId(id)}
               />
             ) : (
@@ -3836,6 +3906,7 @@ export default function App() {
                 onSaveTrackerItems={handleSaveInternTrackerItems}
                 onSaveProgramConfig={handleSaveInternProgramConfig}
                 onSaveStudentPlacements={handleSaveInternPlacements}
+                onSaveInternSignature={handleSaveInternSignature}
                 onOpenPrintInternReport={(id) => setInternReportStudentId(id)}
               />
             ))}

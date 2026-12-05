@@ -739,3 +739,14 @@ export async function saveInternPlacementsOnServer(
     },
   });
 }
+
+export async function upsertInternSignatureOnServer(
+  params:
+    | { kind: 'santri'; studentId: string; ttdUrl: string }
+    | { kind: 'advisor'; advisorName: string; ttdUrl: string }
+): Promise<{ data: MdaDatabase }> {
+  return apiFetch('/api/internship/signature/upsert', {
+    method: 'POST',
+    body: params,
+  });
+}

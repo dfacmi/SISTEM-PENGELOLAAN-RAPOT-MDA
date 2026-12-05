@@ -32,7 +32,9 @@ import type {
 } from '../types/mda';
 import { generateSmartAccessPin, recalculateReport } from '../utils/grading';
 import {
+  buildAdvisorSignatureCarrierProfile,
   buildInternProgramCarrierProfile,
+  buildSantriSignatureCarrierProfile,
   buildTrackerItemsCarrierProfile,
   embedConfigCarriersInProfiles,
   extractConfigCarriersFromProfiles,
@@ -40,7 +42,10 @@ import {
   normalizeInternGroupKey,
   normalizeInternProgram,
 } from '../utils/internship';
-import { normalizeAcademicPeriods } from '../utils/officials';
+import {
+  normalizeAcademicPeriods,
+  normalizeAdvisorSignatureKey,
+} from '../utils/officials';
 import { safeLocalStorage, safeSessionStorage } from '../utils/safeStorage';
 
 export const CLIENT_DEFAULT_APPS_SCRIPT_URL =
@@ -1476,28 +1481,135 @@ export async function executeDirectAppsScriptFallback<T>(
   if (pathname === '/api/internship/profile/upsert') {
     const currentDb = await readDbDirect();
     const incoming = body.profile as InternProfile;
-    const stamped: InternProfile = {
-      ...incoming,
-      id: incoming.studentId,
-      updatedAt: new Date().toISOString(),
-    };
     const list = (currentDb.internProfiles || []).filter(
       (p) => !isSystemConfigCarrierProfile(p)
     );
-    const nextProfiles = list.some((p) => p.studentId === stamped.studentId)
-      ? list.map((p) => (p.studentId === stamped.studentId ? stamped : p))
-      : [...list, stamped];
-    const nextDb = { ...currentDb, internProfiles: nextProfiles, lastSyncedAt: stamped.updatedAt };
+    const existing = list.find((p) => p.studentId === incoming.studentId);
+    const { santriTtdUrl: incomingTtd, pembimbingTtdUrl: _pt, ...sheetPayloadBase } = incoming;
+    const sheetPayload: InternProfile = {
+      ...sheetPayloadBase,
+      id: incoming.studentId,
+      updatedAt: new Date().toISOString(),
+    };
+    const merged: InternProfile = {
+      ...sheetPayload,
+      ...(typeof incomingTtd === 'string'
+        ? { santriTtdUrl: incomingTtd }
+        : existing?.santriTtdUrl
+          ? { santriTtdUrl: existing.santriTtdUrl }
+          : {}),
+    };
+    const nextProfiles = existing
+      ? list.map((p) => (p.studentId === merged.studentId ? merged : p))
+      : [...list, merged];
+    const nextDb = { ...currentDb, internProfiles: nextProfiles, lastSyncedAt: merged.updatedAt };
     try {
       await postAppsScriptDirect({
         action: 'upsertInternProfile',
-        payload: stamped,
-        internProfile: stamped,
+        payload: sheetPayload,
+        internProfile: sheetPayload,
       });
     } catch {
       await saveAllDirect(nextDb);
     }
-    return { profile: stamped, data: scopeDbForUser(nextDb, session) } as T;
+    return { profile: merged, data: scopeDbForUser(nextDb, session) } as T;
+  }
+
+  if (pathname === '/api/internship/signature/upsert') {
+    if (session.portalMode === 'cbt') {
+      throw makeDirectError('Jalur CBT Lockdown tidak dapat mengubah tanda tangan.', 403);
+    }
+    const { kind, studentId, advisorName, ttdUrl } = body as {
+      kind?: 'santri' | 'advisor';
+      studentId?: string;
+      advisorName?: string;
+      ttdUrl?: string;
+    };
+    const cleanTtd = String(ttdUrl || '').trim();
+    if (
+      cleanTtd &&
+      (!/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(cleanTtd) ||
+        cleanTtd.length > 12000)
+    ) {
+      throw makeDirectError(
+        'Format atau ukuran tanda tangan digital tidak valid (maksimal 12.000 karakter).',
+        400
+      );
+    }
+    const currentDb = await readDbDirect();
+    const nowIso = new Date().toISOString();
+    let nextDb: MdaDatabase;
+    let carrier: InternProfile;
+
+    if (kind === 'advisor') {
+      if (session.role !== 'admin' && session.role !== 'guru') {
+        throw makeDirectError('Hanya Admin atau Pembimbing yang dapat mengatur tanda tangan ini.', 403);
+      }
+      const cleanName = String(advisorName || '').trim().slice(0, 120);
+      const advisorKey = normalizeAdvisorSignatureKey(cleanName);
+      if (!cleanName || !advisorKey) {
+        throw makeDirectError('Nama Pembimbing PKL tidak boleh kosong.', 400);
+      }
+      const currentProgram = normalizeInternProgram(currentDb.templateConfig?.internProgramConfig);
+      const nextExtMap = { ...(currentProgram.externalAdvisorSignatures || {}) };
+      if (cleanTtd) nextExtMap[advisorKey] = cleanTtd;
+      else delete nextExtMap[advisorKey];
+      const nextTpl: BrandingTemplateConfig = {
+        ...DEFAULT_TEMPLATE_CONFIG,
+        ...(currentDb.templateConfig || {}),
+        internProgramConfig: normalizeInternProgram({
+          ...currentProgram,
+          externalAdvisorSignatures: nextExtMap,
+        }),
+      };
+      carrier = buildAdvisorSignatureCarrierProfile(advisorKey, cleanName, cleanTtd);
+      nextDb = { ...currentDb, templateConfig: nextTpl, lastSyncedAt: nowIso };
+    } else if (kind === 'santri') {
+      const sid = String(studentId || '').trim();
+      if (!sid) throw makeDirectError('ID Santri tidak boleh kosong.', 400);
+      if (session.role === 'santri_ortu' && session.studentId !== sid) {
+        throw makeDirectError('Akses ditolak.', 403);
+      }
+      const list = (currentDb.internProfiles || []).filter(
+        (p) => !isSystemConfigCarrierProfile(p)
+      );
+      const exists = list.some((p) => p.studentId === sid);
+      const nextProfiles = exists
+        ? list.map((p) =>
+            p.studentId === sid ? { ...p, santriTtdUrl: cleanTtd, updatedAt: nowIso } : p
+          )
+        : cleanTtd
+          ? [
+              ...list,
+              {
+                id: sid,
+                studentId: sid,
+                tempatMagang: '',
+                waktuMagang: '',
+                kompetensiMagang: '',
+                incomeMagangRp: 0,
+                pembimbingNama: '',
+                santriTtdUrl: cleanTtd,
+                updatedAt: nowIso,
+              },
+            ]
+          : list;
+      carrier = buildSantriSignatureCarrierProfile(sid, cleanTtd);
+      nextDb = { ...currentDb, internProfiles: nextProfiles, lastSyncedAt: nowIso };
+    } else {
+      throw makeDirectError('Jenis tanda tangan tidak valid.', 400);
+    }
+
+    try {
+      await postAppsScriptDirect({
+        action: 'upsertInternProfile',
+        payload: carrier,
+        internProfile: carrier,
+      });
+    } catch {
+      await saveAllDirect(nextDb);
+    }
+    return { data: scopeDbForUser(nextDb, session) } as T;
   }
 
   if (pathname === '/api/internship/daily-log/upsert') {

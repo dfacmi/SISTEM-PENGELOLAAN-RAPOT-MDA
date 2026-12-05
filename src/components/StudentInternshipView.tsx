@@ -65,6 +65,7 @@ import {
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
 import { mergeTemplateConfig } from '../utils/theme';
+import { DigitalSignatureField } from './DigitalSignatureField';
 import { MagangPeriodPicker } from './MagangPeriodPicker';
 import { MutabaahMatrixTable } from './MutabaahMatrixTable';
 import { TilawahDonutChart } from './TilawahDonutChart';
@@ -76,6 +77,7 @@ interface StudentInternshipViewProps {
   isBusy?: boolean;
   onSaveInternProfile: (profile: InternProfile) => Promise<boolean> | boolean;
   onSaveDailyLog: (log: InternDailyLog) => Promise<boolean> | boolean;
+  onSaveInternSignature?: (ttdUrl: string) => Promise<boolean> | boolean;
   onOpenPrintInternReport: (studentId: string) => void;
 }
 
@@ -90,6 +92,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
   isBusy = false,
   onSaveInternProfile,
   onSaveDailyLog,
+  onSaveInternSignature,
   onOpenPrintInternReport,
 }) => {
   const tpl = useMemo(
@@ -138,6 +141,7 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
   const [pembimbingNama, setPembimbingNama] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingSignature, setSavingSignature] = useState(false);
 
   useEffect(() => {
     setTempatMagang(existingProfile?.tempatMagang || '');
@@ -357,6 +361,8 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
         kompetensiMagang: kompetensiMagang.trim(),
         incomeMagangRp: parsedIncome,
         pembimbingNama: pembimbingNama.trim(),
+        santriTtdUrl: existingProfile?.santriTtdUrl,
+        pembimbingTtdUrl: existingProfile?.pembimbingTtdUrl,
         updatedAt: new Date().toISOString(),
       });
     } finally {
@@ -782,8 +788,32 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
         )}
       </div>
 
+      {activeTab !== 'profil' && onSaveInternSignature && !existingProfile?.santriTtdUrl && (
+        <div className="p-3.5 rounded-2xl bg-[#E8FAF3]/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-sm">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <PenLine className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-bold text-emerald-950">
+                Tanda Tangan Digital Santri Belum Diisi
+              </div>
+              <div className="text-emerald-900 text-xs mt-0.5 leading-relaxed">
+                Lengkapi tanda tangan digital agar tampil otomatis di Lembar Pengesahan PDF LPJ Magang Anda.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('profil')}
+            className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shrink-0 self-start sm:self-auto whitespace-nowrap"
+          >
+            Isi TTD di Profil →
+          </button>
+        </div>
+      )}
+
       {/* ================= TAB 1: PROFIL TEMPAT MAGANG ================= */}
       {activeTab === 'profil' && (
+        <div className="space-y-4">
         <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-5">
           {/* Status Kelengkapan Profil */}
           {isProfileComplete ? (
@@ -926,6 +956,25 @@ export const StudentInternshipView: React.FC<StudentInternshipViewProps> = ({
             </div>
           </form>
         </section>
+
+        {onSaveInternSignature && (
+          <DigitalSignatureField
+            title="Tanda Tangan Digital Santri (untuk LPJ PKL)"
+            subtitle="Goreskan langsung di layar (HP/mouse) atau unggah foto/scan tanda tangan (PNG/JPG). Tersimpan aman di Google Sheets dan otomatis tampil di Lembar Pengesahan PDF LPJ Magang."
+            value={existingProfile?.santriTtdUrl}
+            saving={savingSignature || isBusy}
+            maxChars={8000}
+            onSaveSignature={async (dataUrl) => {
+              setSavingSignature(true);
+              try {
+                return await onSaveInternSignature(dataUrl);
+              } finally {
+                setSavingSignature(false);
+              }
+            }}
+          />
+        )}
+        </div>
       )}
 
       {/* ================= TAB 2: REKAP & MATRIKS ================= */}

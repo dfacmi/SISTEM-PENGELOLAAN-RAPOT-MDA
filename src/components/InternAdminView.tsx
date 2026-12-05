@@ -67,7 +67,10 @@ import {
   resolveStudentDailySchedule,
   resolveStudentRelevantDivisions,
 } from '../utils/internship';
+import { resolveAdvisorSignatureUrl } from '../utils/officials';
 import { mergeTemplateConfig } from '../utils/theme';
+import { DigitalSignatureField } from './DigitalSignatureField';
+import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 import { InternProgramEditorPanel } from './InternProgramEditorPanel';
 import { MagangPeriodPicker } from './MagangPeriodPicker';
 import { MutabaahMatrixTable } from './MutabaahMatrixTable';
@@ -90,6 +93,11 @@ interface InternAdminViewProps {
     studentPlacements: Record<string, InternStudentPlacement>,
     groupConfigs?: Record<string, InternGroupConfig>
   ) => Promise<boolean> | boolean;
+  onSaveInternSignature?: (
+    params:
+      | { kind: 'santri'; studentId: string; ttdUrl: string }
+      | { kind: 'advisor'; advisorName: string; ttdUrl: string }
+  ) => Promise<boolean> | boolean;
   onOpenPrintInternReport: (studentId: string) => void;
 }
 
@@ -104,6 +112,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
   onSaveTrackerItems,
   onSaveProgramConfig,
   onSaveStudentPlacements,
+  onSaveInternSignature,
   onOpenPrintInternReport,
 }) => {
   const tpl = useMemo(
@@ -135,6 +144,9 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
 
   // Detail & Pembimbing modal state
   const [inspectedStudentId, setInspectedStudentId] = useState<string | null>(null);
+  const [savingModalSantriTtd, setSavingModalSantriTtd] = useState(false);
+  const [savingModalAdvisorTtd, setSavingModalAdvisorTtd] = useState(false);
+  const [showModalAdvisorPad, setShowModalAdvisorPad] = useState(false);
   const [modalDate, setModalDate] = useState<string>(() => getTodayIsoDateLocal());
   const [modalTrackerDraft, setModalTrackerDraft] = useState<Record<string, 'yes' | 'no'>>({});
   const [modalTilawahHalaman, setModalTilawahHalaman] = useState('');
@@ -490,6 +502,7 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
 
   const openStudentDetail = (studentId: string) => {
     setInspectedStudentId(studentId);
+    setShowModalAdvisorPad(false);
     const hasSelectedDate = logsByStudentDate.has(`${studentId}_${selectedDate}`);
     if (hasSelectedDate) {
       setModalDate(selectedDate);
@@ -609,6 +622,8 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
         kompetensiMagang: editKompetensi.trim(),
         incomeMagangRp: Math.max(0, Number(editIncome.replace(/[^\d]/g, '')) || 0),
         pembimbingNama: editPembimbing.trim(),
+        santriTtdUrl: inspectedProfile?.santriTtdUrl,
+        pembimbingTtdUrl: inspectedProfile?.pembimbingTtdUrl,
         updatedAt: new Date().toISOString(),
       });
     } finally {
@@ -1467,6 +1482,12 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
             return false;
           }}
           onSaveStudentPlacements={onSaveStudentPlacements}
+          onSaveAdvisorSignature={
+            onSaveInternSignature
+              ? (advisorName, ttdUrl) =>
+                  onSaveInternSignature({ kind: 'advisor', advisorName, ttdUrl })
+              : undefined
+          }
         />
       ) : (
         /* Sub-Tab 3: Pengaturan Item Tracker Ibadah & Amal */
@@ -1847,6 +1868,141 @@ export const InternAdminView: React.FC<InternAdminViewProps> = ({
                 </button>
               </div>
             </form>
+
+            {/* Tanda Tangan Digital Santri & Status TTD Pembimbing PKL */}
+            {onSaveInternSignature && (
+              <div className="space-y-3">
+                <DigitalSignatureField
+                  compact
+                  title="Tanda Tangan Digital Santri (untuk LPJ PKL)"
+                  subtitle="Admin/Guru juga dapat membantu menggambar atau mengunggah TTD santri agar tampil di Lembar Pengesahan LPJ."
+                  value={inspectedProfile?.santriTtdUrl}
+                  saving={savingModalSantriTtd || isBusy}
+                  maxChars={8000}
+                  onSaveSignature={async (dataUrl) => {
+                    setSavingModalSantriTtd(true);
+                    try {
+                      return await onSaveInternSignature({
+                        kind: 'santri',
+                        studentId: inspectedStudent.id,
+                        ttdUrl: dataUrl,
+                      });
+                    } finally {
+                      setSavingModalSantriTtd(false);
+                    }
+                  }}
+                />
+
+                {(() => {
+                  const relevantModalDivs = resolveStudentRelevantDivisions(
+                    programConfig,
+                    inspectedStudent.id,
+                    inspectedStudentLogs,
+                    inspectedProfile,
+                    inspectedStudent.kelas
+                  );
+                  const effectiveAdvisorName =
+                    editPembimbing.trim() ||
+                    inspectedProfile?.pembimbingNama ||
+                    relevantModalDivs.effectivePembimbing ||
+                    inspectedStudent.waliKelasNama ||
+                    'Pembimbing PKL';
+                  const resolvedAdvisor = resolveAdvisorSignatureUrl({
+                    pembimbingName: effectiveAdvisorName,
+                    teachers: db.teachers,
+                    periods: db.periods,
+                    waliKelasId: inspectedStudent.waliKelasId,
+                    waliKelasNama: inspectedStudent.waliKelasNama,
+                    profilePembimbingTtdUrl: inspectedProfile?.pembimbingTtdUrl,
+                    externalAdvisorSignatures: programConfig.externalAdvisorSignatures,
+                  });
+                  const isFromMaster =
+                    resolvedAdvisor.matchedSource === 'teacher' ||
+                    resolvedAdvisor.matchedSource === 'kepala_unit' ||
+                    resolvedAdvisor.matchedSource === 'mudir' ||
+                    resolvedAdvisor.matchedSource === 'wali_kelas';
+
+                  return (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {resolvedAdvisor.ttdUrl && (
+                            <div className="h-12 w-28 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center p-1 shrink-0">
+                              <EnhancedSignatureImage
+                                src={resolvedAdvisor.ttdUrl}
+                                alt={`TTD ${effectiveAdvisorName}`}
+                                mode="signature"
+                                maxWidth={180}
+                                className="max-h-10 max-w-full w-auto h-auto object-contain"
+                              />
+                            </div>
+                          )}
+                          <div className="min-w-0 text-xs">
+                            <div className="font-bold text-slate-900 truncate">
+                              TTD Pembimbing PKL: {effectiveAdvisorName}
+                            </div>
+                            {isFromMaster ? (
+                              <div className="text-emerald-700 font-semibold mt-0.5">
+                                ✓ Tanda tangan otomatis terhubung dari Data Master Guru
+                              </div>
+                            ) : resolvedAdvisor.ttdUrl ? (
+                              <div className="text-emerald-700 font-semibold mt-0.5">
+                                ✓ Tanda tangan pembimbing eksternal tersimpan di Google Sheets
+                              </div>
+                            ) : (
+                              <div className="text-amber-700 mt-0.5">
+                                Tanda tangan belum ditemukan di Data Master Guru. Anda dapat mengunggah / menggambar TTD pembimbing PKL di sini.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {canManagePlacements && !isFromMaster && (
+                          <button
+                            type="button"
+                            onClick={() => setShowModalAdvisorPad((prev) => !prev)}
+                            className="min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-300 bg-[#E8FAF3] hover:bg-emerald-100 text-emerald-950 text-xs font-bold shrink-0 self-start sm:self-auto whitespace-nowrap"
+                          >
+                            {showModalAdvisorPad
+                              ? 'Tutup Panel TTD'
+                              : resolvedAdvisor.ttdUrl
+                                ? 'Ganti TTD Pembimbing'
+                                : 'Unggah / Gambar TTD'}
+                          </button>
+                        )}
+                      </div>
+
+                      {canManagePlacements && !isFromMaster && showModalAdvisorPad && (
+                        <DigitalSignatureField
+                          compact
+                          title={`TTD Pembimbing Eksternal (${effectiveAdvisorName})`}
+                          subtitle="Disimpan per nama pembimbing ke Google Sheets untuk kolom Mengetahui, Pembimbing PKL."
+                          value={
+                            resolvedAdvisor.matchedSource === 'external'
+                              ? resolvedAdvisor.ttdUrl
+                              : ''
+                          }
+                          saving={savingModalAdvisorTtd || isBusy}
+                          maxChars={8000}
+                          onSaveSignature={async (dataUrl) => {
+                            setSavingModalAdvisorTtd(true);
+                            try {
+                              return await onSaveInternSignature({
+                                kind: 'advisor',
+                                advisorName: effectiveAdvisorName,
+                                ttdUrl: dataUrl,
+                              });
+                            } finally {
+                              setSavingModalAdvisorTtd(false);
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
 
             {/* Catatan & Evaluasi Umum Pembimbing PKL (Otomatis + Editable) */}
             <div className="p-4 rounded-2xl border border-emerald-200 bg-[#f4faf7]/80 space-y-2.5">

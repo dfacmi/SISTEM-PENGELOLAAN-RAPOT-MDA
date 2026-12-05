@@ -44,6 +44,9 @@ import {
   resolveStudentGroupConfig,
   sanitizeInternProgramConfig,
 } from '../utils/internship';
+import { resolveAdvisorSignatureUrl } from '../utils/officials';
+import { DigitalSignatureField } from './DigitalSignatureField';
+import { EnhancedSignatureImage } from './EnhancedSignatureImage';
 
 interface InternProgramEditorPanelProps {
   programConfig: InternProgramConfig;
@@ -57,6 +60,7 @@ interface InternProgramEditorPanelProps {
     studentPlacements: Record<string, InternStudentPlacement>,
     groupConfigs?: Record<string, InternGroupConfig>
   ) => Promise<boolean> | boolean;
+  onSaveAdvisorSignature?: (advisorName: string, ttdUrl: string) => Promise<boolean> | boolean;
 }
 
 type ProgramSubTab = 'placements' | 'divisions' | 'schedule';
@@ -79,7 +83,10 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
   isBusy = false,
   onSaveProgramConfig,
   onSaveStudentPlacements,
+  onSaveAdvisorSignature,
 }) => {
+  const [savingAdvisorTtd, setSavingAdvisorTtd] = useState(false);
+  const [showExternalAdvisorPad, setShowExternalAdvisorPad] = useState(false);
   const safeInitialProgram = useMemo(
     () => normalizeInternProgram(programConfig, DEFAULT_INTERN_PROGRAM_CONFIG),
     [programConfig]
@@ -830,6 +837,99 @@ export const InternProgramEditorPanel: React.FC<InternProgramEditorPanelProps> =
                       />
                     </div>
                   </div>
+
+                      {activeGroupCfg.defaultPembimbing?.trim() && (() => {
+                        const resolvedAdvisor = resolveAdvisorSignatureUrl({
+                          pembimbingName: activeGroupCfg.defaultPembimbing,
+                          teachers,
+                          externalAdvisorSignatures: programConfig.externalAdvisorSignatures,
+                        });
+                        const isFromMaster =
+                          resolvedAdvisor.matchedSource === 'teacher' ||
+                          resolvedAdvisor.matchedSource === 'kepala_unit' ||
+                          resolvedAdvisor.matchedSource === 'mudir';
+
+                        return (
+                          <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {resolvedAdvisor.ttdUrl && (
+                                  <div className="h-10 w-24 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center p-1 shrink-0">
+                                    <EnhancedSignatureImage
+                                      src={resolvedAdvisor.ttdUrl}
+                                      alt={`TTD ${activeGroupCfg.defaultPembimbing}`}
+                                      mode="signature"
+                                      maxWidth={180}
+                                      className="max-h-8 max-w-full w-auto h-auto object-contain"
+                                    />
+                                  </div>
+                                )}
+                                <div className="min-w-0 text-xs">
+                                  {isFromMaster ? (
+                                    <div className="font-bold text-emerald-800">
+                                      ✓ TTD terhubung otomatis dari Data Master Guru ({activeGroupCfg.defaultPembimbing})
+                                    </div>
+                                  ) : resolvedAdvisor.ttdUrl ? (
+                                    <div className="font-bold text-emerald-800">
+                                      ✓ TTD Pembimbing PKL Eksternal tersimpan ({activeGroupCfg.defaultPembimbing})
+                                    </div>
+                                  ) : (
+                                    <div className="text-amber-800 font-semibold">
+                                      TTD &ldquo;{activeGroupCfg.defaultPembimbing}&rdquo; belum ditemukan di Data Master Guru.
+                                    </div>
+                                  )}
+                                  <div className="text-slate-500">
+                                    Tanda tangan ini otomatis tampil pada kolom Pembimbing PKL di LPJ santri kelompok {selectedGroupName}.
+                                  </div>
+                                </div>
+                              </div>
+
+                              {canManagePlacements && onSaveAdvisorSignature && !isFromMaster && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowExternalAdvisorPad((prev) => !prev)}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-emerald-300 bg-[#E8FAF3] hover:bg-emerald-100 text-emerald-950 text-xs font-bold shrink-0 whitespace-nowrap"
+                                >
+                                  {showExternalAdvisorPad
+                                    ? 'Tutup Panel TTD'
+                                    : resolvedAdvisor.ttdUrl
+                                      ? 'Ubah TTD Eksternal'
+                                      : 'Unggah / Gambar TTD Pembimbing'}
+                                </button>
+                              )}
+                            </div>
+
+                            {canManagePlacements &&
+                              onSaveAdvisorSignature &&
+                              !isFromMaster &&
+                              showExternalAdvisorPad && (
+                                <DigitalSignatureField
+                                  compact
+                                  title={`TTD Pembimbing Eksternal: ${activeGroupCfg.defaultPembimbing}`}
+                                  subtitle="Tanda tangan pembimbing luar pesantren / mentor mitra akan disimpan aman di Google Sheets."
+                                  value={
+                                    resolvedAdvisor.matchedSource === 'external'
+                                      ? resolvedAdvisor.ttdUrl
+                                      : ''
+                                  }
+                                  saving={savingAdvisorTtd || isBusy}
+                                  maxChars={8000}
+                                  onSaveSignature={async (dataUrl) => {
+                                    setSavingAdvisorTtd(true);
+                                    try {
+                                      return await onSaveAdvisorSignature(
+                                        activeGroupCfg.defaultPembimbing || '',
+                                        dataUrl
+                                      );
+                                    } finally {
+                                      setSavingAdvisorTtd(false);
+                                    }
+                                  }}
+                                />
+                              )}
+                          </div>
+                        );
+                      })()}
 
                   {canManagePlacements && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">

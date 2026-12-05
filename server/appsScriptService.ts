@@ -12,14 +12,19 @@ import {
 } from '../src/data/seedData.ts';
 import { recalculateReport } from '../src/utils/grading.ts';
 import {
+  buildAdvisorSignatureCarrierProfile,
   buildInternProgramCarrierProfile,
+  buildSantriSignatureCarrierProfile,
   buildTrackerItemsCarrierProfile,
   embedConfigCarriersInProfiles,
   extractConfigCarriersFromProfiles,
   isSystemConfigCarrierProfile,
   normalizeInternProgram,
 } from '../src/utils/internship.ts';
-import { normalizeAcademicPeriods } from '../src/utils/officials.ts';
+import {
+  normalizeAcademicPeriods,
+  normalizeAdvisorSignatureKey,
+} from '../src/utils/officials.ts';
 import type {
   AcademicPeriod,
   BrandingTemplateConfig,
@@ -1143,45 +1148,158 @@ export async function upsertInternProfileInAppsScript(
 ): Promise<{ profile: InternProfile; db: MdaDatabase }> {
   return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
     const currentDb = await readDatabaseFromAppsScript(apiUrl);
-    const stampedProfile: InternProfile = {
-      ...incomingProfile,
-      id: incomingProfile.studentId,
-      updatedAt: new Date().toISOString(),
-    };
-
     const existingList = (currentDb.internProfiles || []).filter(
       (p) => !isSystemConfigCarrierProfile(p)
     );
-    const exists = existingList.some(
-      (p) => p.studentId === stampedProfile.studentId || p.id === stampedProfile.id
+    const existingProfile = existingList.find(
+      (p) => p.studentId === incomingProfile.studentId || p.id === incomingProfile.studentId
     );
+    const { santriTtdUrl: incomingTtd, pembimbingTtdUrl: _pt, ...sheetProfileFields } = incomingProfile;
+    const sheetPayload: InternProfile = {
+      ...sheetProfileFields,
+      id: incomingProfile.studentId,
+      updatedAt: new Date().toISOString(),
+    };
+    const mergedProfile: InternProfile = {
+      ...sheetPayload,
+      ...(typeof incomingTtd === 'string'
+        ? { santriTtdUrl: incomingTtd }
+        : existingProfile?.santriTtdUrl
+          ? { santriTtdUrl: existingProfile.santriTtdUrl }
+          : {}),
+    };
+
+    const exists = Boolean(existingProfile);
     const nextProfiles = exists
       ? existingList.map((p) =>
-          p.studentId === stampedProfile.studentId || p.id === stampedProfile.id
-            ? stampedProfile
+          p.studentId === mergedProfile.studentId || p.id === mergedProfile.id
+            ? mergedProfile
             : p
         )
-      : [...existingList, stampedProfile];
+      : [...existingList, mergedProfile];
 
     const nextDb: MdaDatabase = {
       ...currentDb,
       internProfiles: nextProfiles,
-      lastSyncedAt: stampedProfile.updatedAt,
+      lastSyncedAt: mergedProfile.updatedAt,
     };
 
     try {
       const res = await postToAppsScript(apiUrl, secret, {
         action: 'upsertInternProfile',
-        payload: stampedProfile,
-        internProfile: stampedProfile,
+        payload: sheetPayload,
+        internProfile: sheetPayload,
       });
-      nextDb.lastSyncedAt = res.updatedAt || stampedProfile.updatedAt;
+      nextDb.lastSyncedAt = res.updatedAt || mergedProfile.updatedAt;
     } catch {
       const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
       nextDb.lastSyncedAt = saved.updatedAt;
     }
 
-    return { profile: stampedProfile, db: nextDb };
+    return { profile: mergedProfile, db: nextDb };
+  });
+}
+
+export async function upsertInternSignatureInAppsScript(
+  apiUrl: string,
+  secret: string,
+  params:
+    | { kind: 'santri'; studentId: string; ttdUrl: string }
+    | { kind: 'advisor'; advisorName: string; ttdUrl: string }
+): Promise<{ db: MdaDatabase }> {
+  return enqueueSheetOperation(`apps_script:${apiUrl}`, async () => {
+    const currentDb = await readDatabaseFromAppsScript(apiUrl);
+    const nowIso = new Date().toISOString();
+    const cleanTtd = String(params.ttdUrl || '').trim();
+    if (cleanTtd) {
+      assertSheetsSafeImageString(cleanTtd, 'Tanda Tangan Digital PKL', 12000);
+    }
+
+    let nextDb: MdaDatabase;
+    let carrier: InternProfile;
+
+    if (params.kind === 'santri') {
+      const sid = String(params.studentId || '').trim();
+      const existingList = (currentDb.internProfiles || []).filter(
+        (p) => !isSystemConfigCarrierProfile(p)
+      );
+      const exists = existingList.some((p) => p.studentId === sid);
+      const nextProfiles = exists
+        ? existingList.map((p) =>
+            p.studentId === sid ? { ...p, santriTtdUrl: cleanTtd, updatedAt: nowIso } : p
+          )
+        : cleanTtd
+          ? [
+              ...existingList,
+              {
+                id: sid,
+                studentId: sid,
+                tempatMagang: '',
+                waktuMagang: '',
+                kompetensiMagang: '',
+                incomeMagangRp: 0,
+                pembimbingNama: '',
+                santriTtdUrl: cleanTtd,
+                updatedAt: nowIso,
+              },
+            ]
+          : existingList;
+
+      carrier = buildSantriSignatureCarrierProfile(sid, cleanTtd);
+      nextDb = {
+        ...currentDb,
+        internProfiles: nextProfiles,
+        lastSyncedAt: nowIso,
+      };
+    } else {
+      const advisorName = String(params.advisorName || '').trim();
+      const advisorKey = normalizeAdvisorSignatureKey(advisorName);
+      if (!advisorKey) {
+        throw new Error('Nama Pembimbing PKL tidak valid untuk tanda tangan.');
+      }
+      const currentProgram = normalizeInternProgram(
+        currentDb.templateConfig?.internProgramConfig,
+        DEFAULT_TEMPLATE_CONFIG.internProgramConfig
+      );
+      const nextExtMap: Record<string, string> = {
+        ...(currentProgram.externalAdvisorSignatures || {}),
+      };
+      if (cleanTtd) {
+        nextExtMap[advisorKey] = cleanTtd;
+      } else {
+        delete nextExtMap[advisorKey];
+      }
+      const nextProgram = normalizeInternProgram({
+        ...currentProgram,
+        externalAdvisorSignatures: nextExtMap,
+      });
+      const nextTpl: BrandingTemplateConfig = {
+        ...DEFAULT_TEMPLATE_CONFIG,
+        ...(currentDb.templateConfig || {}),
+        internProgramConfig: nextProgram,
+      };
+
+      carrier = buildAdvisorSignatureCarrierProfile(advisorKey, advisorName, cleanTtd);
+      nextDb = {
+        ...currentDb,
+        templateConfig: nextTpl,
+        lastSyncedAt: nowIso,
+      };
+    }
+
+    try {
+      const res = await postToAppsScript(apiUrl, secret, {
+        action: 'upsertInternProfile',
+        payload: carrier,
+        internProfile: carrier,
+      });
+      nextDb.lastSyncedAt = res.updatedAt || nowIso;
+    } catch {
+      const saved = await saveAllToAppsScript(apiUrl, secret, nextDb);
+      nextDb.lastSyncedAt = saved.updatedAt;
+    }
+
+    return { db: nextDb };
   });
 }
 

@@ -564,11 +564,12 @@ function cropAndCleanStampImage(
 
 /**
  * Crops excess transparent/white-paper margins around a signature file, removes
- * light paper background, boosts ink stroke clarity, and encodes transparent WebP <= 12k chars.
+ * light paper background, boosts ink stroke clarity, and encodes transparent WebP <= maxChars.
  */
 export async function processSignatureImageToDataUrl(
   file: File,
-  maxWidth = 280
+  maxWidth = 280,
+  maxChars = SIGNATURE_MAX_SHEET_CHARS
 ): Promise<{ dataUrl: string; croppedFile: File | null }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -580,7 +581,7 @@ export async function processSignatureImageToDataUrl(
         const { dataUrl, blob } = cropAndCleanSignatureImage(
           img,
           maxWidth,
-          SIGNATURE_MAX_SHEET_CHARS
+          maxChars
         );
         const ext = blob?.type === 'image/webp' ? 'webp' : 'png';
         const croppedFile =
@@ -595,6 +596,66 @@ export async function processSignatureImageToDataUrl(
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Crops tight bounding box around ink strokes drawn on a transparent canvas
+ * and encodes as extra-light transparent WebP <= maxChars (default 8,000 chars) for Sheets.
+ */
+export function processSignatureCanvasToDataUrl(
+  canvas: HTMLCanvasElement,
+  maxWidth = 260,
+  maxChars = 8000
+): { dataUrl: string; hasInk: boolean } {
+  const srcW = canvas.width;
+  const srcH = canvas.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || srcW <= 0 || srcH <= 0) {
+    return { dataUrl: '', hasInk: false };
+  }
+
+  let minX = srcW;
+  let minY = srcH;
+  let maxX = 0;
+  let maxY = 0;
+  let hasInk = false;
+
+  try {
+    const pixels = ctx.getImageData(0, 0, srcW, srcH).data;
+    for (let y = 0; y < srcH; y++) {
+      for (let x = 0; x < srcW; x++) {
+        const alpha = pixels[(y * srcW + x) * 4 + 3];
+        if (alpha > 10) {
+          hasInk = true;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  } catch {
+    return { dataUrl: '', hasInk: false };
+  }
+
+  if (!hasInk) {
+    return { dataUrl: '', hasInk: false };
+  }
+
+  const pad = Math.max(4, Math.round(Math.max(maxX - minX, maxY - minY) * 0.04));
+  const cropX = Math.max(0, minX - pad);
+  const cropY = Math.max(0, minY - pad);
+  const cropW = Math.min(srcW - cropX, maxX - minX + 1 + pad * 2);
+  const cropH = Math.min(srcH - cropY, maxY - minY + 1 + pad * 2);
+
+  const targetMaxW = Math.min(280, Math.max(120, maxWidth));
+  const dataUrl = encodeTransparentCanvasUnderLimit(canvas, cropX, cropY, cropW, cropH, {
+    widthSteps: [targetMaxW, 220, 185, 150, 120],
+    qualitySteps: [0.84, 0.72, 0.62, 0.52, 0.42, 0.34],
+    maxChars,
+  });
+
+  return { dataUrl, hasInk: true };
 }
 
 /**

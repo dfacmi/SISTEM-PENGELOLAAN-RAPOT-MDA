@@ -182,6 +182,7 @@ export interface InternProgramConfig {
   divisions: InternDivision[];
   groupConfigs?: Record<string, InternGroupConfig>;
   studentPlacements?: Record<string, InternStudentPlacement>;
+  externalAdvisorSignatures?: Record<string, string>;
 }
 
 export type InternTrackerMode = 'jamaah' | 'terlaksana';
@@ -206,6 +207,8 @@ export interface InternProfile {
   kompetensiMagang: string;
   incomeMagangRp: number;
   pembimbingNama?: string;
+  santriTtdUrl?: string;
+  pembimbingTtdUrl?: string;
   updatedAt: string;
 }
 
