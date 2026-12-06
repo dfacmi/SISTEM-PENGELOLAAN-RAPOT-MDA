@@ -1024,13 +1024,13 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[2] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] p-8 flex flex-col justify-between text-slate-900 overflow-hidden shrink-0"
+            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] px-8 pt-6 pb-8 flex flex-col justify-between gap-2 text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {/* Sub-header */}
               <div className="flex items-start justify-between gap-4">
                 <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
@@ -1049,9 +1049,9 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
               {/* A. SIKAP DAN KARAKTER */}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
                   <div
-                    className="text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full"
+                    className="text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
                     style={{ backgroundColor: theme.sectionSky }}
                   >
                     A. SIKAP DAN KARAKTER
@@ -1061,16 +1061,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </div>
                 </div>
 
-                <table className="w-full border-collapse text-[11px] bg-white">
+                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[34%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[30%]">
                         Aspek
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[12%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[9%]">
                         Predikat
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[61%]">
                         Deskripsi Singkat
                       </th>
                     </tr>
@@ -1078,13 +1078,13 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   <tbody>
                     {report.sikap.map((s) => (
                       <tr key={s.aspek}>
-                        <td className="border border-slate-300 py-1.5 px-2.5 font-normal text-slate-900">
+                        <td className="border border-slate-300 py-[4px] px-2 font-normal text-slate-900">
                           {s.aspek}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
                           {s.predikat}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2.5 text-slate-700">
+                        <td className="border border-slate-300 py-[4px] px-2 text-slate-700">
                           {s.deskripsi}
                         </td>
                       </tr>
@@ -1096,25 +1096,25 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               {/* CHARACTER BUILDING PROGRAM */}
               <div>
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full mb-2"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   CHARACTER BUILDING PROGRAM
                 </div>
 
-                <table className="w-full border-collapse text-[11px] bg-white">
+                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[24%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[21%]">
                         Kegiatan
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[26%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[29%]">
                         Keterangan
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[24%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[21%]">
                         Kegiatan
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[26%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[29%]">
                         Keterangan
                       </th>
                     </tr>
@@ -1125,16 +1125,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                       const right = report.characterPrograms[rowIdx + 4];
                       return (
                         <tr key={rowIdx}>
-                          <td className="border border-slate-300 py-1.5 px-2.5 font-bold text-slate-950">
+                          <td className="border border-slate-300 py-[4px] px-2 font-bold text-slate-950">
                             {left?.kegiatan || ''}
                           </td>
-                          <td className="border border-slate-300 py-1.5 px-2.5 text-slate-800">
+                          <td className="border border-slate-300 py-[4px] px-2 text-slate-800">
                             {left?.keterangan || ''}
                           </td>
-                          <td className="border border-slate-300 py-1.5 px-2.5 font-bold text-slate-950">
+                          <td className="border border-slate-300 py-[4px] px-2 font-bold text-slate-950">
                             {right?.kegiatan || ''}
                           </td>
-                          <td className="border border-slate-300 py-1.5 px-2.5 text-slate-800">
+                          <td className="border border-slate-300 py-[4px] px-2 text-slate-800">
                             {right?.keterangan || ''}
                           </td>
                         </tr>
@@ -1147,20 +1147,20 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               {/* B. TAHFIDZ AL-QUR'AN */}
               <div>
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full mb-2"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   B. TAHFIDZ AL-QUR&apos;AN
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <table className="w-full border-collapse text-[11px] bg-white">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[56%]">
+                        <th className="border border-slate-400 py-[4px] px-2 text-left w-[56%]">
                           Capaian Hafalan
                         </th>
-                        <th className="border border-slate-400 py-1.5 px-2.5 text-center w-[44%]">
+                        <th className="border border-slate-400 py-[4px] px-2 text-center w-[44%]">
                           Isian
                         </th>
                       </tr>
@@ -1174,10 +1174,10 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         ['Total Murojaah', report.tahfidz.totalMurojaah],
                       ].map(([lbl, val]) => (
                         <tr key={lbl}>
-                          <td className="border border-slate-300 py-1.5 px-2.5 font-normal text-slate-800">
+                          <td className="border border-slate-300 py-[4px] px-2 font-normal text-slate-800">
                             {lbl}
                           </td>
-                          <td className="border border-slate-300 py-1.5 px-2.5 text-center font-bold text-slate-950 tabular-nums">
+                          <td className="border border-slate-300 py-[4px] px-2 text-center font-bold text-slate-950 tabular-nums">
                             {val || '—'}
                           </td>
                         </tr>
@@ -1185,16 +1185,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     </tbody>
                   </table>
 
-                  <table className="w-full border-collapse text-[11px] bg-white">
+                  <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-1.5 px-2.5 text-left">
+                        <th className="border border-slate-400 py-[4px] px-2 text-left">
                           Aspek Penilaian
                         </th>
-                        <th className="border border-slate-400 py-1.5 px-2 text-center w-[18%]">
+                        <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[18%]">
                           Nilai
                         </th>
-                        <th className="border border-slate-400 py-1.5 px-2 text-center w-[22%]">
+                        <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[22%]">
                           Predikat
                         </th>
                       </tr>
@@ -1207,25 +1207,25 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         ['Ketepatan ayat', report.tahfidz.ketepatanAyat],
                       ].map(([lbl, val]) => (
                         <tr key={lbl as string}>
-                          <td className="border border-slate-300 py-1.5 px-2.5 font-normal text-slate-800">
+                          <td className="border border-slate-300 py-[4px] px-2 font-normal text-slate-800">
                             {lbl}
                           </td>
-                          <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                          <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
                             {val}
                           </td>
-                          <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                          <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
                             {hitungPredikatByKkm(Number(val), kkmTahfidz)}
                           </td>
                         </tr>
                       ))}
                       <tr className="bg-emerald-50 font-bold">
-                        <td className="border border-slate-300 py-1.5 px-2.5">
+                        <td className="border border-slate-300 py-[4px] px-2">
                           Nilai akhir tahfidz
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {report.tahfidz.nilaiAkhir}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {report.tahfidz.predikat}
                         </td>
                       </tr>
@@ -1233,8 +1233,8 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </table>
                 </div>
 
-                <div className="mt-2 bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center justify-between gap-3">
-                  <div className="flex-1 min-w-0 text-[11px] leading-snug">
+                <div className="mt-1.5 bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center justify-between gap-3">
+                  <div className="flex-1 min-w-0 text-[10.5px] leading-snug">
                     <span className="font-bold text-slate-950">Deskripsi capaian tahfidz:</span>{' '}
                     <span className="text-slate-700">{report.tahfidz.deskripsi}</span>
                   </div>
@@ -1250,70 +1250,70 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             </div>
 
             {/* KETERANGAN PENILAIAN */}
-            <div className="space-y-2">
+            <div className="shrink-0 space-y-1.5">
               <div
-                className="inline-block text-slate-950 font-bold text-xs px-4 py-1 rounded-full"
+                className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
                 style={{ backgroundColor: theme.sectionSky }}
               >
                 KETERANGAN PENILAIAN
               </div>
-              <table className="w-full border-collapse text-[10.5px] bg-white text-center">
+              <table className="w-full border-collapse text-[10.5px] leading-snug bg-white text-center">
                 <thead>
                   <tr className="bg-slate-950 text-white">
-                    <th className="border border-slate-700 py-1 px-2 text-left">Predikat</th>
-                    <th className="border border-slate-700 py-1 px-2">A</th>
-                    <th className="border border-slate-700 py-1 px-2">B</th>
-                    <th className="border border-slate-700 py-1 px-2">C</th>
-                    <th className="border border-slate-700 py-1 px-2">D</th>
+                    <th className="border border-slate-700 py-[3.5px] px-2 text-left">Predikat</th>
+                    <th className="border border-slate-700 py-[3.5px] px-2">A</th>
+                    <th className="border border-slate-700 py-[3.5px] px-2">B</th>
+                    <th className="border border-slate-700 py-[3.5px] px-2">C</th>
+                    <th className="border border-slate-700 py-[3.5px] px-2">D</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td className="border border-slate-300 py-1 px-2 text-left font-semibold">
+                    <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
                       Tahfidz &amp; Digital (KKM {boundsDigital.kkm})
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       {boundsDigital.minA}–100
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       {boundsDigital.minB}–{boundsDigital.minA - 1}
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       {boundsDigital.minC}–{boundsDigital.minB - 1}
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       &lt; {boundsDigital.minC}
                     </td>
                   </tr>
                   <tr>
-                    <td className="border border-slate-300 py-1 px-2 text-left font-semibold">
+                    <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
                       Diniyah (KKM {boundsDiniyah.kkm})
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       {boundsDiniyah.minA}–100
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       {boundsDiniyah.minB}–{boundsDiniyah.minA - 1}
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       {boundsDiniyah.minC}–{boundsDiniyah.minB - 1}
                     </td>
-                    <td className="border border-slate-300 py-1 px-2 tabular-nums">
+                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
                       &lt; {boundsDiniyah.minC}
                     </td>
                   </tr>
                   <tr>
-                    <td className="border border-slate-300 py-1 px-2 text-left font-semibold">
+                    <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
                       Kategori
                     </td>
-                    <td className="border border-slate-300 py-1 px-2">Sangat Baik</td>
-                    <td className="border border-slate-300 py-1 px-2">Baik</td>
-                    <td className="border border-slate-300 py-1 px-2">Cukup</td>
-                    <td className="border border-slate-300 py-1 px-2">Perlu Bimbingan</td>
+                    <td className="border border-slate-300 py-[3.5px] px-2">Sangat Baik</td>
+                    <td className="border border-slate-300 py-[3.5px] px-2">Baik</td>
+                    <td className="border border-slate-300 py-[3.5px] px-2">Cukup</td>
+                    <td className="border border-slate-300 py-[3.5px] px-2">Perlu Bimbingan</td>
                   </tr>
                 </tbody>
               </table>
-              <div className="text-[11px] text-slate-700 tabular-nums">
+              <div className="text-[11px] leading-snug text-slate-700 tabular-nums pt-0.5">
                 <span className="font-bold">KKM (Kriteria Ketuntasan Minimal):</span> Diniyah{' '}
                 <span className="font-bold">{kkmDiniyah}</span> · Tahfidz{' '}
                 <span className="font-bold">{kkmTahfidz}</span> · Skill Digital{' '}
@@ -1329,13 +1329,13 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[3] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] p-8 flex flex-col justify-between text-slate-900 overflow-hidden shrink-0"
+            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] px-8 pt-6 pb-7 flex flex-col justify-between gap-2 text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {/* Sub-header */}
               <div className="flex items-start justify-between gap-4">
                 <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
@@ -1355,30 +1355,30 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               {/* C. MATA PELAJARAN DINIYAH */}
               <div>
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full mb-2"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   C. MATA PELAJARAN DINIYAH
                 </div>
-                <table className="w-full border-collapse text-[11px] bg-white">
+                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[6%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[5%]">
                         No
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[18%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[16%]">
                         Mata Pelajaran
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[20%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[19%]">
                         Kitab / Materi
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[9%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[7%]">
                         KKM
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[9%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[8%]">
                         Nilai
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[38%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[45%]">
                         Deskripsi Capaian
                       </th>
                     </tr>
@@ -1386,38 +1386,38 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   <tbody>
                     {report.diniyah.map((d) => (
                       <tr key={d.no}>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {d.no}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2.5 font-semibold">
+                        <td className="border border-slate-300 py-[4px] px-2 font-semibold">
                           {d.mataPelajaran}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2.5">
+                        <td className="border border-slate-300 py-[4px] px-2">
                           {d.kitabMateri}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {d.kkm}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
                           {d.nilai}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2.5 text-slate-700">
+                        <td className="border border-slate-300 py-[4px] px-2 text-slate-700">
                           {d.deskripsi}
                         </td>
                       </tr>
                     ))}
                     <tr className="bg-emerald-50 font-bold">
-                      <td className="border border-slate-300 py-1.5 px-2" />
+                      <td className="border border-slate-300 py-[4px] px-1.5" />
                       <td
                         colSpan={3}
-                        className="border border-slate-300 py-1.5 px-2.5 text-center"
+                        className="border border-slate-300 py-[4px] px-2 text-center"
                       >
                         Rata-rata Nilai Diniyah
                       </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                      <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                         {diniyahAvg}
                       </td>
-                      <td className="border border-slate-300 py-1.5 px-2.5 tabular-nums">
+                      <td className="border border-slate-300 py-[4px] px-2 tabular-nums">
                         Predikat: {diniyahPredikat}
                       </td>
                     </tr>
@@ -1428,33 +1428,33 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               {/* D. SKILL DIGITAL */}
               <div>
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full mb-2"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   D. SKILL DIGITAL
                 </div>
-                <table className="w-full border-collapse text-[11px] bg-white">
+                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[6%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[5%]">
                         No
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2.5 text-left w-[30%]">
+                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[31%]">
                         Materi Skill
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[10%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[10%]">
                         KKM
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[14%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[14%]">
                         Pengetahuan
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[14%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[14%]">
                         Keterampilan
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[14%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[14%]">
                         Nilai Akhir
                       </th>
-                      <th className="border border-slate-400 py-1.5 px-2 text-center w-[12%]">
+                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[12%]">
                         Predikat
                       </th>
                     </tr>
@@ -1462,41 +1462,41 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   <tbody>
                     {activeDigitalSkills.map((s) => (
                       <tr key={`${s.no}-${s.materiSkill}`}>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {s.no}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2.5 font-semibold">
+                        <td className="border border-slate-300 py-[4px] px-2 font-semibold">
                           {s.materiSkill}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {s.kkm}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {s.pengetahuan || '—'}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                           {s.keterampilan || '—'}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
                           {s.nilaiAkhir || '—'}
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
                           {s.nilaiAkhir ? s.predikat : '—'}
                         </td>
                       </tr>
                     ))}
                     <tr className="bg-emerald-50 font-bold">
-                      <td className="border border-slate-300 py-1.5 px-2" />
+                      <td className="border border-slate-300 py-[4px] px-1.5" />
                       <td
                         colSpan={4}
-                        className="border border-slate-300 py-1.5 px-2.5 text-center"
+                        className="border border-slate-300 py-[4px] px-2 text-center"
                       >
                         Rata-rata Skill Digital
                       </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                      <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                         {digitalAvg}
                       </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                      <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
                         {digitalPredikat}
                       </td>
                     </tr>
@@ -1505,47 +1505,47 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* E. KEHADIRAN & F. CATATAN WALI KELAS */}
-              <div className="grid grid-cols-12 gap-3">
+              <div className="grid grid-cols-12 gap-2.5">
                 <div className="col-span-4">
                   <div
-                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-2"
+                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1.5"
                     style={{ backgroundColor: theme.sectionSky }}
                   >
                     E. KEHADIRAN
                   </div>
-                  <table className="w-full border-collapse text-[11px] bg-white">
+                  <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-1 px-2 text-left">
+                        <th className="border border-slate-400 py-[4px] px-2 text-left">
                           Keterangan
                         </th>
-                        <th className="border border-slate-400 py-1 px-2 text-center w-14">
+                        <th className="border border-slate-400 py-[4px] px-2 text-center w-14">
                           Hari
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td className="border border-slate-300 py-1.5 px-2 font-normal">
+                        <td className="border border-slate-300 py-[4px] px-2 font-normal">
                           Sakit
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.sakit}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-slate-300 py-1.5 px-2 font-normal">
+                        <td className="border border-slate-300 py-[4px] px-2 font-normal">
                           Izin
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.izin}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-slate-300 py-1.5 px-2 font-normal">
+                        <td className="border border-slate-300 py-[4px] px-2 font-normal">
                           Alpa (tanpa keterangan)
                         </td>
-                        <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[4px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.alpa}
                         </td>
                       </tr>
@@ -1555,12 +1555,12 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
                 <div className="col-span-8">
                   <div
-                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-2"
+                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1.5"
                     style={{ backgroundColor: theme.sectionSky }}
                   >
                     F. CATATAN WALI KELAS
                   </div>
-                  <div className="bg-white border border-slate-300 rounded-lg p-3 text-[11px] space-y-1.5 leading-snug">
+                  <div className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-[10.5px] space-y-1 leading-snug">
                     <div>
                       <span className="font-bold">Perkembangan:</span>{' '}
                       {report.catatanWali.perkembangan}
@@ -1579,8 +1579,8 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             </div>
 
             {/* Keputusan Semester + Pengesahan */}
-            <div className="space-y-3">
-              <div className="bg-white/80 border border-[#728C81] rounded-lg px-3 py-2 text-[11px] flex flex-wrap items-center gap-3">
+            <div className="shrink-0 space-y-2">
+              <div className="bg-white/80 border border-[#728C81] rounded-lg px-3 py-1.5 text-[10.5px] flex flex-wrap items-center gap-3">
                 <span className="font-bold">Keputusan semester:</span>
                 {[
                   'Lanjut ke semester genap',
@@ -1596,7 +1596,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 ))}
               </div>
 
-              <div className="text-right text-[11px] text-slate-800 font-semibold tabular-nums">
+              <div className="text-right text-[10.5px] text-slate-800 font-semibold tabular-nums">
                 {tpl.kotaTanggal}, {effectiveTanggalRapor}
               </div>
 
@@ -1612,7 +1612,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 );
                 const stempelFactor = stempelScalePct / 100;
                 const ttdBoxHeightPx = Math.round(
-                  76 * Math.max(0.85, Math.min(1.24, ttdFactor))
+                  74 * Math.max(0.85, Math.min(1.22, ttdFactor))
                 );
                 const ttdImgHeightPx = Math.round(59 * ttdFactor);
                 const ttdImgMaxHeightPx = Math.round(62 * ttdFactor);
@@ -1621,23 +1621,23 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
 
                 return (
-                  <table className="w-full border-collapse text-[11px] bg-white text-center">
+                  <table className="w-full border-collapse text-[10.5px] leading-tight bg-white text-center">
                     <thead>
                       <tr className="bg-slate-950 text-white">
-                        <th className="border border-slate-700 py-1.5 px-2 w-1/3">
+                        <th className="border border-slate-700 py-1 px-2 w-1/3">
                           Kepala Unit MDA
                         </th>
-                        <th className="border border-slate-700 py-1.5 px-2 w-1/3">
+                        <th className="border border-slate-700 py-1 px-2 w-1/3">
                           Wali Kelas
                         </th>
-                        <th className="border border-slate-700 py-1.5 px-2 w-1/3">
+                        <th className="border border-slate-700 py-1 px-2 w-1/3">
                           Mudir / Kepala Pesantren
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
+                        <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
                           <div
                             className="flex items-center justify-center mb-1"
                             style={{ height: `${ttdBoxHeightPx}px` }}
@@ -1659,7 +1659,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                           </div>
                           <div>({resolveKepalaUnitName(period?.kepalaUnitMda)})</div>
                         </td>
-                        <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
+                        <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
                           <div
                             className="flex items-center justify-center mb-1"
                             style={{ height: `${ttdBoxHeightPx}px` }}
@@ -1681,7 +1681,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                           </div>
                           <div>({student.waliKelasNama})</div>
                         </td>
-                        <td className="border border-slate-300 py-2 px-2 align-bottom font-semibold">
+                        <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
                           <div
                             className="relative flex items-center justify-center mb-1"
                             style={{ height: `${ttdBoxHeightPx}px` }}
@@ -1777,7 +1777,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     )}
                   </div>
                   <div className="shrink-0 pt-1">
-                    <span className="inline-block px-3.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-bold">
+                    <span className="inline-block whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-bold">
                       {sidangProject?.jenis || pdfKaryaSubject || 'Sidang Karya'}
                     </span>
                   </div>
@@ -1795,7 +1795,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                               key={slotIdx}
                               className="flex flex-col border border-emerald-300/80 border-dashed rounded-2xl overflow-hidden bg-white/85 min-w-0"
                             >
-                              <div className="h-[252px] w-full p-4 flex flex-col items-center justify-center text-center gap-2">
+                              <div className="h-[240px] w-full p-4 flex flex-col items-center justify-center text-center gap-2">
                                 <span
                                   className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide text-slate-900"
                                   style={{ backgroundColor: theme.sectionSky }}
@@ -1818,7 +1818,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                             key={slotIdx}
                             className="flex flex-col border border-emerald-400/80 rounded-2xl overflow-hidden bg-white shadow-xs min-w-0"
                           >
-                            <div className="h-[252px] w-full p-2 bg-white flex items-center justify-center overflow-hidden">
+                            <div className="h-[240px] w-full p-2 bg-white flex items-center justify-center overflow-hidden">
                               {media.type === 'video' ? (
                                 <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white rounded-xl p-3 text-center">
                                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#1DF27A]">
@@ -1849,7 +1849,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                       })}
                     </div>
                   ) : (
-                    <div className="w-full max-w-[560px] h-[270px] mx-auto flex flex-col border border-emerald-300 rounded-2xl overflow-hidden bg-white shadow-xs">
+                    <div className="w-full max-w-[560px] h-[256px] mx-auto flex flex-col border border-emerald-300 rounded-2xl overflow-hidden bg-white shadow-xs">
                       <div className="flex-1 min-h-0 w-full overflow-hidden">
                         <PortfolioArtwork
                           preset={sidangProject?.mediaItems?.[0]?.presetArt || 'poster'}
@@ -1865,18 +1865,18 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* Bottom Group: Ringkasan Narasi Besar & Banner Link + QR Code */}
-              <div className="shrink-0 flex flex-col gap-3">
+              <div className="shrink-0 flex flex-col gap-2.5">
                 {/* 2. Blok "Ringkasan Perkembangan Karya & Kompetensi" (Bahasa Orang Tua) */}
-                <div className="shrink-0 bg-white border border-emerald-300 rounded-2xl p-4 shadow-xs space-y-2">
-                  <div className="flex items-center justify-between gap-2 border-b border-emerald-100 pb-2">
-                    <div className="text-[12.5px] font-bold uppercase tracking-wide text-emerald-900">
+                <div className="shrink-0 bg-white border border-emerald-300 rounded-2xl px-4 py-3 shadow-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 border-b border-emerald-100 pb-1.5">
+                    <div className="text-[12px] font-bold uppercase tracking-wide text-emerald-900">
                       Ringkasan Perkembangan Karya &amp; Kompetensi
                     </div>
-                    <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                    <span className="text-[11px] font-semibold text-emerald-700 shrink-0 whitespace-nowrap">
                       {report.semester} {report.tahunAkademik}
                     </span>
                   </div>
-                  <div className="text-[13.5px] text-[#1E293B] leading-[1.55] whitespace-pre-line">
+                  <div className="text-[13px] text-[#1E293B] leading-[1.5] whitespace-pre-line">
                     {effectivePortfolioSummary}
                   </div>
                 </div>
