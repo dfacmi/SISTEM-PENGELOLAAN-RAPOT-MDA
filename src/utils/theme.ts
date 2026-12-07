@@ -87,6 +87,9 @@ export function mergeTemplateConfig(
   if (merged.loginParentInfo) {
     merged.loginParentInfo = merged.loginParentInfo.replace(/eskpor/gi, 'ekspor');
   }
+  if (merged.subjudulCompetence) {
+    merged.subjudulCompetence = merged.subjudulCompetence.replace(/comptence/gi, 'Competence');
+  }
 
   merged.internTrackerItems = Array.isArray(cfg?.internTrackerItems)
     ? cfg.internTrackerItems

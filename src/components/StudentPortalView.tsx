@@ -1115,7 +1115,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
           const imgMaxHeightPx = Math.round(64 * ttdFactor);
           const stampSizePx = Math.round(66 * stempelFactor);
           const showStempelOnMudir =
-            Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
+            Boolean(tpl.stempelUrl && tpl.stempelUrl.trim()) && tpl.stempelOnMudir !== false;
 
           return (
             <div className="grid grid-cols-1 md:grid-cols-3 rounded-xl border border-slate-200 overflow-hidden bg-white divide-y md:divide-y-0 md:divide-x divide-slate-200 text-center">
@@ -1210,7 +1210,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                         alt="Stempel Lembaga"
                         mode="stamp"
                         maxWidth={240}
-                        className="absolute left-6 sm:left-4 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20 select-none"
+                        className="absolute left-6 sm:left-4 top-1/2 -translate-y-1/2 object-contain pointer-events-none bg-transparent mix-blend-multiply opacity-90 z-10 select-none"
                         style={{
                           width: `${stampSizePx}px`,
                           height: `${stampSizePx}px`,
@@ -1222,7 +1222,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                         src={activePeriod.ttdMudirUrl}
                         alt="TTD Mudir Pesantren"
                         mode="signature"
-                        className="relative z-10 object-contain select-none"
+                        className="relative z-20 object-contain bg-transparent select-none"
                         style={{
                           height: `${imgHeightPx}px`,
                           maxHeight: `${imgMaxHeightPx}px`,
@@ -1231,7 +1231,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({
                         }}
                       />
                     ) : (
-                      <span className="relative z-10 text-xs text-slate-400">
+                      <span className="relative z-20 text-xs text-slate-400">
                         Belum diunggah
                       </span>
                     )}

@@ -1293,13 +1293,13 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                               className="relative flex items-center justify-center mb-1.5"
                               style={{ height: `${boxHeightPx}px` }}
                             >
-                              {draft.stempelUrl && stempelOnMudir && (
+                              {draft.stempelUrl && draft.stempelUrl.trim() !== '' && stempelOnMudir && (
                                 <EnhancedSignatureImage
                                   src={draft.stempelUrl}
                                   alt="Stempel Lembaga"
                                   mode="stamp"
                                   maxWidth={240}
-                                  className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20 select-none"
+                                  className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 object-contain pointer-events-none bg-transparent mix-blend-multiply opacity-90 z-10 select-none"
                                   style={{
                                     width: `${stampSizePx}px`,
                                     height: `${stampSizePx}px`,
@@ -1311,7 +1311,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                                   src={activePeriod.ttdMudirUrl}
                                   alt="TTD Mudir Pesantren"
                                   mode="signature"
-                                  className="relative z-10 object-contain select-none"
+                                  className="relative z-20 object-contain bg-transparent select-none"
                                   style={{
                                     height: `${imgHeightPx}px`,
                                     maxHeight: `${imgMaxHeightPx}px`,
@@ -1320,7 +1320,7 @@ export const TemplateSettingsView: React.FC<TemplateSettingsViewProps> = ({
                                   }}
                                 />
                               ) : (
-                                <span className="relative z-10 text-xs font-normal text-slate-400">
+                                <span className="relative z-20 text-xs font-normal text-slate-400">
                                   Belum diunggah
                                 </span>
                               )}

@@ -501,15 +501,15 @@ function cropAndCleanStampImage(
         const chroma = maxC - minC;
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        // Remove near-white/gray paper background while keeping colored stamp ink intact
-        if (chroma < 28 && luma > 205) {
-          if (luma >= 224) {
+        // Remove white/off-white/light-gray paper background completely while keeping colored stamp ink intact
+        if (chroma < 40 && luma > 180) {
+          if (luma >= 212) {
             data[idx + 3] = 0;
             continue;
           }
-          const edgeAlpha = (224 - luma) / 19;
-          const nextA = clampByte(a * edgeAlpha);
-          if (nextA <= 20) {
+          const edgeAlpha = (212 - luma) / 32;
+          const nextA = clampByte(a * Math.pow(edgeAlpha, 0.9));
+          if (nextA <= 22) {
             data[idx + 3] = 0;
             continue;
           }

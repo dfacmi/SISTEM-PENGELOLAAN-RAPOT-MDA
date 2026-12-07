@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -68,6 +68,51 @@ const ScaledA4Page: React.FC<{
     </div>
   </div>
 );
+
+const AutoFitPageBody: React.FC<{
+  depsKey: string;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ depsKey, className = '', children }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const content = contentRef.current;
+    if (!vp || !content) return;
+
+    const applyFit = () => {
+      content.style.transform = '';
+      content.style.transformOrigin = 'top center';
+      const availableH = vp.clientHeight;
+      const contentH = content.scrollHeight;
+      if (availableH > 0 && contentH > availableH + 2) {
+        const fitScale = Math.max(0.76, (availableH - 4) / contentH);
+        content.style.transform = `scale(${fitScale})`;
+      }
+    };
+
+    applyFit();
+    let cancelled = false;
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) applyFit();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [depsKey]);
+
+  return (
+    <div ref={viewportRef} className="relative z-10 flex-1 min-h-0 overflow-hidden flex flex-col">
+      <div ref={contentRef} className={`flex-1 flex flex-col ${className}`}>
+        {children}
+      </div>
+    </div>
+  );
+};
 
 async function waitForImagesInElement(el: HTMLElement): Promise<void> {
   const deadline = Date.now() + 1800;
@@ -887,7 +932,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* 3. Stylized MDA Studio Banner */}
-              <div className="shrink-0 rounded-2xl bg-slate-950/35 border border-white/25 p-5 space-y-2.5 backdrop-blur-[2px] shadow-sm">
+              <div className="shrink-0 rounded-2xl bg-slate-950/40 border border-white/25 p-5 space-y-2.5 shadow-sm">
                 <div className="space-y-1.5">
                   <div className="text-xs font-bold tracking-wider text-emerald-300">
                     PROGRAM TAHFIDZ &amp; TEKNOLOGI DIGITAL
@@ -929,9 +974,15 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* 4. Student Name Plaque */}
-              <div className="mb-4 shrink-0 mx-auto w-full max-w-[460px] bg-white border-[3px] border-[#00B0FF] rounded-lg py-3.5 px-6 text-center shadow-lg">
-                <div className="font-bold text-[22px] leading-[1.3] text-slate-950 tracking-wide uppercase">
-                  {student.nama}
+              <div
+                className="mb-4 shrink-0 mx-auto w-full max-w-[460px] border-[3px] border-[#00B0FF] rounded-lg py-3.5 px-6 text-center shadow-lg relative z-20"
+                style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
+              >
+                <div
+                  className="font-bold text-[22px] leading-[1.3] tracking-wide uppercase"
+                  style={{ color: '#0f172a' }}
+                >
+                  {student.nama || 'Nama Santri'}
                 </div>
               </div>
             </div>
@@ -976,10 +1027,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             </div>
 
             {/* 2. Area Konten Utama */}
-            <div className="relative z-10 px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-3 overflow-hidden">
+            <AutoFitPageBody
+              depsKey={`p2-${student.id}-${report.semester}-${pesanWaliLen}`}
+              className="px-8 pb-3 justify-between gap-3"
+            >
               {/* Banner Title */}
               <div className="shrink-0 bg-[#647D73] text-white text-center font-bold text-base py-2 rounded-lg">
-                {tpl.subjudulCompetence}
+                {(tpl.subjudulCompetence || 'Competence Report Of Muslim Digital Academy').replace(
+                  /comptence/gi,
+                  'Competence'
+                )}
               </div>
 
               {/* Profile Card */}
@@ -1091,7 +1148,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 <span className="font-bold">Pesan wali kelas:</span>{' '}
                 <span className="italic">{report.catatanWali.pesanSingkat}</span>
               </div>
-            </div>
+            </AutoFitPageBody>
 
             {/* 3. Footer Gradasi MDA Tetap */}
             <MdaFooter showMotto />
@@ -1113,7 +1170,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             <SoftCornerAccent />
 
             {/* 1. Kop Header Tetap */}
-            <div className="relative z-10 px-8 pt-5 pb-2 shrink-0 flex items-start justify-between gap-4">
+            <div className="relative z-10 px-8 pt-5 pb-2.5 shrink-0 flex items-start justify-between gap-4">
               <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-base text-slate-900 uppercase">
@@ -1128,542 +1185,414 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
             </div>
 
-            {/* 2. Area Konten Utama (Rapat & Seragam tanpa celah kosong di tengah) */}
-            <div
-              className={`relative z-10 px-8 pb-2.5 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
-                isUltraDensePage3 ? 'gap-1.5' : isDensePage3 ? 'gap-2' : 'gap-2.5'
-              }`}
-            >
-              {/* A. SIKAP DAN KARAKTER */}
-              <div className="shrink-0">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <div
-                    className="text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
-                    style={{ backgroundColor: theme.sectionSky }}
-                  >
-                    A. SIKAP DAN KARAKTER
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    Predikat: A = Sangat Baik · B = Baik · C = Cukup · D = Perlu Bimbingan
-                  </div>
-                </div>
+            {/* 2. Area Konten Utama (Penuh seimbang untuk seluruh santri + Auto-Fit teks panjang) */}
+            {(() => {
+              const padP3 = isUltraDensePage3
+                ? 'py-[2.5px]'
+                : isDensePage3
+                  ? 'py-[4px]'
+                  : 'py-[6px]';
+              const fontP3 = isUltraDensePage3
+                ? 'text-[9.5px] leading-tight'
+                : isDensePage3
+                  ? 'text-[10px] leading-snug'
+                  : 'text-[10.5px] leading-[1.35]';
 
-                <table
-                  className={`w-full border-collapse bg-white ${
+              return (
+                <AutoFitPageBody
+                  depsKey={`p3-${student.id}-${report.semester}-${sikapTotalChars}-${cbTotalChars}-${tahfidzDescLen}`}
+                  className={
                     isUltraDensePage3
-                      ? 'text-[9.5px] leading-tight'
+                      ? 'px-8 pb-2 justify-start gap-1.5'
                       : isDensePage3
-                        ? 'text-[10px] leading-snug'
-                        : 'text-[10.5px] leading-snug'
-                  }`}
+                        ? 'px-8 pb-2.5 justify-between gap-2'
+                        : 'px-8 pb-3 justify-between gap-3'
+                  }
                 >
-                  <thead>
-                    <tr className="bg-[#5E746C] text-white">
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[29%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
+                  {/* A. SIKAP DAN KARAKTER */}
+                  <div className="shrink-0">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div
+                        className="text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
+                        style={{ backgroundColor: theme.sectionSky }}
                       >
-                        Aspek
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[9%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Predikat
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[62%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Deskripsi Singkat
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.sikap.map((s) => (
-                      <tr key={s.aspek} className="even:bg-[#F4FBF8]">
-                        <td
-                          className={`border border-slate-300 px-2 font-normal text-slate-900 ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          {s.aspek}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          {s.predikat}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-2 text-slate-700 ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          {s.deskripsi}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        A. SIKAP DAN KARAKTER
+                      </div>
+                      <div className="text-[10px] text-slate-600">
+                        Predikat: A = Sangat Baik · B = Baik · C = Cukup · D = Perlu Bimbingan
+                      </div>
+                    </div>
 
-              {/* CHARACTER BUILDING PROGRAM */}
-              <div className="shrink-0">
-                <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
-                  style={{ backgroundColor: theme.sectionSky }}
-                >
-                  CHARACTER BUILDING PROGRAM
-                </div>
-
-                <table
-                  className={`w-full border-collapse bg-white ${
-                    isUltraDensePage3
-                      ? 'text-[9.5px] leading-tight'
-                      : isDensePage3
-                        ? 'text-[10px] leading-snug'
-                        : 'text-[10.5px] leading-snug'
-                  }`}
-                >
-                  <thead>
-                    <tr className="bg-[#5E746C] text-white">
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[21%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Kegiatan
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[29%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Keterangan
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[21%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Kegiatan
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[29%] ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Keterangan
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[0, 1, 2, 3].map((rowIdx) => {
-                      const left = report.characterPrograms[rowIdx];
-                      const right = report.characterPrograms[rowIdx + 4];
-                      return (
-                        <tr key={rowIdx} className="even:bg-[#F4FBF8]">
-                          <td
-                            className={`border border-slate-300 px-2 font-bold text-slate-950 ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {left?.kegiatan || ''}
-                          </td>
-                          <td
-                            className={`border border-slate-300 px-2 text-slate-800 ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {left?.keterangan || ''}
-                          </td>
-                          <td
-                            className={`border border-slate-300 px-2 font-bold text-slate-950 ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {right?.kegiatan || ''}
-                          </td>
-                          <td
-                            className={`border border-slate-300 px-2 text-slate-800 ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {right?.keterangan || ''}
-                          </td>
+                    <table className={`w-full border-collapse bg-white ${fontP3}`}>
+                      <thead>
+                        <tr className="bg-[#5E746C] text-white">
+                          <th className={`border border-slate-400 px-2 text-left w-[29%] ${padP3}`}>
+                            Aspek
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[9%] ${padP3}`}>
+                            Predikat
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[62%] ${padP3}`}>
+                            Deskripsi Singkat
+                          </th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* B. TAHFIDZ AL-QUR'AN */}
-              <div className="shrink-0">
-                <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
-                  style={{ backgroundColor: theme.sectionSky }}
-                >
-                  B. TAHFIDZ AL-QUR&apos;AN
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <table
-                    className={`w-full border-collapse bg-white ${
-                      isUltraDensePage3
-                        ? 'text-[9.5px] leading-tight'
-                        : isDensePage3
-                          ? 'text-[10px] leading-snug'
-                          : 'text-[10.5px] leading-snug'
-                    }`}
-                  >
-                    <thead>
-                      <tr className="bg-[#5E746C] text-white">
-                        <th
-                          className={`border border-slate-400 px-2 text-left w-[56%] ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          Capaian Hafalan
-                        </th>
-                        <th
-                          className={`border border-slate-400 px-2 text-center w-[44%] ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          Isian
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        ['Total Hafalan', report.tahfidz.totalHafalan],
-                        ['Capaian hafalan semester ini', report.tahfidz.capaianSemesterIni],
-                        ['Total Juziyah', report.tahfidz.totalJuziyah],
-                        ['Total Setoran Ziyadah', report.tahfidz.totalSetoranZiyadah],
-                        ['Total Murojaah', report.tahfidz.totalMurojaah],
-                      ].map(([lbl, val]) => (
-                        <tr key={lbl} className="even:bg-[#F4FBF8]">
-                          <td
-                            className={`border border-slate-300 px-2 font-normal text-slate-800 ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {lbl}
-                          </td>
-                          <td
-                            className={`border border-slate-300 px-2 text-center font-bold text-slate-950 tabular-nums ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {val || '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-
-                  <table
-                    className={`w-full border-collapse bg-white ${
-                      isUltraDensePage3
-                        ? 'text-[9.5px] leading-tight'
-                        : isDensePage3
-                          ? 'text-[10px] leading-snug'
-                          : 'text-[10.5px] leading-snug'
-                    }`}
-                  >
-                    <thead>
-                      <tr className="bg-[#5E746C] text-white">
-                        <th
-                          className={`border border-slate-400 px-2 text-left ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          Aspek Penilaian
-                        </th>
-                        <th
-                          className={`border border-slate-400 px-1.5 text-center w-[18%] ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          Nilai
-                        </th>
-                        <th
-                          className={`border border-slate-400 px-1.5 text-center w-[22%] ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          Predikat
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        ['Kelancaran hafalan', report.tahfidz.kelancaran],
-                        ['Tajwid', report.tahfidz.tajwid],
-                        ['Makhraj dan fashahah', report.tahfidz.makhrajFashahah],
-                        ['Ketepatan ayat', report.tahfidz.ketepatanAyat],
-                      ].map(([lbl, val]) => (
-                        <tr key={lbl as string} className="even:bg-[#F4FBF8]">
-                          <td
-                            className={`border border-slate-300 px-2 font-normal text-slate-800 ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {lbl}
-                          </td>
-                          <td
-                            className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {val}
-                          </td>
-                          <td
-                            className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
-                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                            }`}
-                          >
-                            {hitungPredikatByKkm(Number(val), kkmTahfidz)}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr className="bg-emerald-50 font-bold">
-                        <td
-                          className={`border border-slate-300 px-2 ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          Nilai akhir tahfidz
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          {report.tahfidz.nilaiAkhir}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
-                          }`}
-                        >
-                          {report.tahfidz.predikat}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <div
-                  className={`mt-1.5 bg-white border border-slate-300 rounded-lg px-3 flex items-center justify-between gap-3 ${
-                    isUltraDensePage3 || isDensePage3 ? 'py-1.5' : 'py-2'
-                  }`}
-                >
-                  <div
-                    className={`flex-1 min-w-0 ${
-                      isUltraDensePage3
-                        ? 'text-[9.5px] leading-tight'
-                        : isDensePage3
-                          ? 'text-[10px] leading-snug'
-                          : 'text-[10.5px] leading-snug'
-                    }`}
-                  >
-                    <span className="font-bold text-slate-950">Deskripsi capaian tahfidz:</span>{' '}
-                    <span className="text-slate-700">{report.tahfidz.deskripsi}</span>
+                      </thead>
+                      <tbody>
+                        {report.sikap.map((s) => (
+                          <tr key={s.aspek} className="even:bg-[#F4FBF8]">
+                            <td className={`border border-slate-300 px-2 font-normal text-slate-900 ${padP3}`}>
+                              {s.aspek}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${padP3}`}>
+                              {s.predikat}
+                            </td>
+                            <td className={`border border-slate-300 px-2 text-slate-700 ${padP3}`}>
+                              {s.deskripsi}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <div className="shrink-0 pl-3 border-l border-slate-200 flex items-center">
-                    <TahfidzJuzDonutChart
-                      tahfidz={report.tahfidz}
-                      compact
-                      accentColor={tpl.accentTheme === 'darul-forest' ? '#0D9488' : '#0284C7'}
-                    />
-                  </div>
-                </div>
-              </div>
 
-              {/* KETERANGAN PENILAIAN */}
-              <div className="shrink-0 space-y-1.5">
-                <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
-                  style={{ backgroundColor: theme.sectionSky }}
-                >
-                  KETERANGAN PENILAIAN
-                </div>
-                <table
-                  className={`w-full border-collapse leading-snug bg-white text-center ${
-                    isUltraDensePage3 ? 'text-[9.5px]' : 'text-[10px]'
-                  }`}
-                >
-                  <thead>
-                    <tr className="bg-slate-950 text-white">
-                      <th
-                        className={`border border-slate-700 px-2 text-left ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Predikat
-                      </th>
-                      <th
-                        className={`border border-slate-700 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        A
-                      </th>
-                      <th
-                        className={`border border-slate-700 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        B
-                      </th>
-                      <th
-                        className={`border border-slate-700 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        C
-                      </th>
-                      <th
-                        className={`border border-slate-700 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        D
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="even:bg-[#F4FBF8]">
-                      <td
-                        className={`border border-slate-300 px-2 text-left font-semibold ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Tahfidz &amp; Digital (KKM {boundsDigital.kkm})
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        {boundsDigital.minA}–100
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        {boundsDigital.minB}–{boundsDigital.minA - 1}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        {boundsDigital.minC}–{boundsDigital.minB - 1}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        &lt; {boundsDigital.minC}
-                      </td>
-                    </tr>
-                    <tr className="even:bg-[#F4FBF8]">
-                      <td
-                        className={`border border-slate-300 px-2 text-left font-semibold ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Diniyah (KKM {boundsDiniyah.kkm})
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        {boundsDiniyah.minA}–100
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        {boundsDiniyah.minB}–{boundsDiniyah.minA - 1}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        {boundsDiniyah.minC}–{boundsDiniyah.minB - 1}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        &lt; {boundsDiniyah.minC}
-                      </td>
-                    </tr>
-                    <tr className="even:bg-[#F4FBF8]">
-                      <td
-                        className={`border border-slate-300 px-2 text-left font-semibold ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Kategori
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Sangat Baik
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Baik
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Cukup
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 ${
-                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
-                        }`}
-                      >
-                        Perlu Bimbingan
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                <div className="text-[10.5px] leading-snug text-slate-700 tabular-nums pt-0.5">
-                  <span className="font-bold">KKM (Kriteria Ketuntasan Minimal):</span> Diniyah{' '}
-                  <span className="font-bold">{kkmDiniyah}</span> · Tahfidz{' '}
-                  <span className="font-bold">{kkmTahfidz}</span> · Skill Digital{' '}
-                  <span className="font-bold">{kkmDigital}</span>
-                </div>
-              </div>
-            </div>
+                  {/* CHARACTER BUILDING PROGRAM */}
+                  <div className="shrink-0">
+                    <div
+                      className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                      style={{ backgroundColor: theme.sectionSky }}
+                    >
+                      CHARACTER BUILDING PROGRAM
+                    </div>
+
+                    <table className={`w-full border-collapse bg-white ${fontP3}`}>
+                      <thead>
+                        <tr className="bg-[#5E746C] text-white">
+                          <th className={`border border-slate-400 px-2 text-left w-[21%] ${padP3}`}>
+                            Kegiatan
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[29%] ${padP3}`}>
+                            Keterangan
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[21%] ${padP3}`}>
+                            Kegiatan
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[29%] ${padP3}`}>
+                            Keterangan
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[0, 1, 2, 3].map((rowIdx) => {
+                          const left = report.characterPrograms[rowIdx];
+                          const right = report.characterPrograms[rowIdx + 4];
+                          return (
+                            <tr key={rowIdx} className="even:bg-[#F4FBF8]">
+                              <td className={`border border-slate-300 px-2 font-bold text-slate-950 ${padP3}`}>
+                                {left?.kegiatan || ''}
+                              </td>
+                              <td className={`border border-slate-300 px-2 text-slate-800 ${padP3}`}>
+                                {left?.keterangan || ''}
+                              </td>
+                              <td className={`border border-slate-300 px-2 font-bold text-slate-950 ${padP3}`}>
+                                {right?.kegiatan || ''}
+                              </td>
+                              <td className={`border border-slate-300 px-2 text-slate-800 ${padP3}`}>
+                                {right?.keterangan || ''}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* B. TAHFIDZ AL-QUR'AN */}
+                  <div className="shrink-0">
+                    <div
+                      className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                      style={{ backgroundColor: theme.sectionSky }}
+                    >
+                      B. TAHFIDZ AL-QUR&apos;AN
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <table className={`w-full border-collapse bg-white ${fontP3}`}>
+                        <thead>
+                          <tr className="bg-[#5E746C] text-white">
+                            <th className={`border border-slate-400 px-2 text-left w-[56%] ${padP3}`}>
+                              Capaian Hafalan
+                            </th>
+                            <th className={`border border-slate-400 px-2 text-center w-[44%] ${padP3}`}>
+                              Isian
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[
+                            ['Total Hafalan', report.tahfidz.totalHafalan],
+                            ['Capaian hafalan semester ini', report.tahfidz.capaianSemesterIni],
+                            ['Total Juziyah', report.tahfidz.totalJuziyah],
+                            ['Total Setoran Ziyadah', report.tahfidz.totalSetoranZiyadah],
+                            ['Total Murojaah', report.tahfidz.totalMurojaah],
+                          ].map(([lbl, val]) => (
+                            <tr key={lbl} className="even:bg-[#F4FBF8]">
+                              <td className={`border border-slate-300 px-2 font-normal text-slate-800 ${padP3}`}>
+                                {lbl}
+                              </td>
+                              <td className={`border border-slate-300 px-2 text-center font-bold text-slate-950 tabular-nums ${padP3}`}>
+                                {val || '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <table className={`w-full border-collapse bg-white ${fontP3}`}>
+                        <thead>
+                          <tr className="bg-[#5E746C] text-white">
+                            <th className={`border border-slate-400 px-2 text-left ${padP3}`}>
+                              Aspek Penilaian
+                            </th>
+                            <th className={`border border-slate-400 px-1.5 text-center w-[18%] ${padP3}`}>
+                              Nilai
+                            </th>
+                            <th className={`border border-slate-400 px-1.5 text-center w-[22%] ${padP3}`}>
+                              Predikat
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[
+                            ['Kelancaran hafalan', report.tahfidz.kelancaran],
+                            ['Tajwid', report.tahfidz.tajwid],
+                            ['Makhraj dan fashahah', report.tahfidz.makhrajFashahah],
+                            ['Ketepatan ayat', report.tahfidz.ketepatanAyat],
+                          ].map(([lbl, val]) => (
+                            <tr key={lbl as string} className="even:bg-[#F4FBF8]">
+                              <td className={`border border-slate-300 px-2 font-normal text-slate-800 ${padP3}`}>
+                                {lbl}
+                              </td>
+                              <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${padP3}`}>
+                                {val}
+                              </td>
+                              <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${padP3}`}>
+                                {hitungPredikatByKkm(Number(val), kkmTahfidz)}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="bg-emerald-50 font-bold">
+                            <td className={`border border-slate-300 px-2 ${padP3}`}>
+                              Nilai akhir tahfidz
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP3}`}>
+                              {report.tahfidz.nilaiAkhir}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP3}`}>
+                              {report.tahfidz.predikat}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div
+                      className={`mt-2 bg-white border border-slate-300 rounded-lg px-3.5 flex items-center justify-between gap-3 ${
+                        isUltraDensePage3 || isDensePage3 ? 'py-1.5' : 'py-2.5'
+                      }`}
+                    >
+                      <div className={`flex-1 min-w-0 ${fontP3}`}>
+                        <span className="font-bold text-slate-950">Deskripsi capaian tahfidz:</span>{' '}
+                        <span className="text-slate-700">{report.tahfidz.deskripsi}</span>
+                      </div>
+                      <div className="shrink-0 pl-3 border-l border-slate-200 flex items-center">
+                        <TahfidzJuzDonutChart
+                          tahfidz={report.tahfidz}
+                          compact={isDensePage3 || isUltraDensePage3}
+                          accentColor={tpl.accentTheme === 'darul-forest' ? '#0D9488' : '#0284C7'}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* KETERANGAN PENILAIAN */}
+                  <div className="shrink-0 space-y-1.5">
+                    <div
+                      className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
+                      style={{ backgroundColor: theme.sectionSky }}
+                    >
+                      KETERANGAN PENILAIAN
+                    </div>
+                    <table
+                      className={`w-full border-collapse leading-snug bg-white text-center ${
+                        isUltraDensePage3 ? 'text-[9.5px]' : 'text-[10px]'
+                      }`}
+                    >
+                      <thead>
+                        <tr className="bg-slate-950 text-white">
+                          <th
+                            className={`border border-slate-700 px-2 text-left ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Predikat
+                          </th>
+                          <th
+                            className={`border border-slate-700 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            A
+                          </th>
+                          <th
+                            className={`border border-slate-700 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            B
+                          </th>
+                          <th
+                            className={`border border-slate-700 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            C
+                          </th>
+                          <th
+                            className={`border border-slate-700 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            D
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="even:bg-[#F4FBF8]">
+                          <td
+                            className={`border border-slate-300 px-2 text-left font-semibold ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Tahfidz &amp; Digital (KKM {boundsDigital.kkm})
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            {boundsDigital.minA}–100
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            {boundsDigital.minB}–{boundsDigital.minA - 1}
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            {boundsDigital.minC}–{boundsDigital.minB - 1}
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            &lt; {boundsDigital.minC}
+                          </td>
+                        </tr>
+                        <tr className="even:bg-[#F4FBF8]">
+                          <td
+                            className={`border border-slate-300 px-2 text-left font-semibold ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Diniyah (KKM {boundsDiniyah.kkm})
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            {boundsDiniyah.minA}–100
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            {boundsDiniyah.minB}–{boundsDiniyah.minA - 1}
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            {boundsDiniyah.minC}–{boundsDiniyah.minB - 1}
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            &lt; {boundsDiniyah.minC}
+                          </td>
+                        </tr>
+                        <tr className="even:bg-[#F4FBF8]">
+                          <td
+                            className={`border border-slate-300 px-2 text-left font-semibold ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Kategori
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Sangat Baik
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Baik
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Cukup
+                          </td>
+                          <td
+                            className={`border border-slate-300 px-2 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3.5px]' : 'py-[5.5px]'
+                            }`}
+                          >
+                            Perlu Bimbingan
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <div className="text-[10.5px] leading-snug text-slate-700 tabular-nums pt-0.5">
+                      <span className="font-bold">KKM (Kriteria Ketuntasan Minimal):</span> Diniyah{' '}
+                      <span className="font-bold">{kkmDiniyah}</span> · Tahfidz{' '}
+                      <span className="font-bold">{kkmTahfidz}</span> · Skill Digital{' '}
+                      <span className="font-bold">{kkmDigital}</span>
+                    </div>
+                  </div>
+                </AutoFitPageBody>
+              );
+            })()}
 
             {/* 3. Footer Gradasi MDA Tetap */}
-            <MdaFooter compact showMotto={false} />
+            <MdaFooter compact={isDensePage3 || isUltraDensePage3} showMotto={false} />
           </section>
         </ScaledA4Page>
 
@@ -1684,7 +1613,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             {/* 1. Kop Header Tetap */}
             <div
               className={`relative z-10 px-8 shrink-0 flex items-start justify-between gap-4 ${
-                isExtremePage4 ? 'pt-4 pb-1.5' : 'pt-5 pb-2'
+                isExtremePage4 ? 'pt-4 pb-1.5' : isUltraDensePage4 ? 'pt-4 pb-2' : 'pt-5 pb-2.5'
               }`}
             >
               <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
@@ -1701,561 +1630,360 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
             </div>
 
-            {/* 2. Area Konten Utama */}
-            <div
-              className={`relative z-10 px-8 pb-2 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
-                isExtremePage4
-                  ? 'gap-1'
-                  : isUltraDensePage4
-                    ? 'gap-1.5'
-                    : isDensePage4
-                      ? 'gap-2'
-                      : 'gap-2.5'
-              }`}
-            >
-              {/* C. MATA PELAJARAN DINIYAH */}
-              <div className="shrink-0">
-                <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
-                  style={{ backgroundColor: theme.sectionSky }}
-                >
-                  C. MATA PELAJARAN DINIYAH
-                </div>
-                <table
-                  className={`w-full border-collapse bg-white ${
+            {/* 2. Area Konten Utama (Distribusi merata tanpa lubang tengah + Auto-Fit teks panjang) */}
+            {(() => {
+              const padP4 = isExtremePage4
+                ? 'py-[2px]'
+                : isUltraDensePage4
+                  ? 'py-[3px]'
+                  : isDensePage4
+                    ? 'py-[4.5px]'
+                    : 'py-[7px]';
+              const fontP4 = isExtremePage4
+                ? 'text-[9px] leading-tight'
+                : isUltraDensePage4
+                  ? 'text-[9.5px] leading-snug'
+                  : isDensePage4
+                    ? 'text-[10px] leading-snug'
+                    : 'text-[10.5px] leading-[1.35]';
+              const padAttendance = isExtremePage4
+                ? 'py-[2.5px]'
+                : isUltraDensePage4
+                  ? 'py-[3.5px]'
+                  : isDensePage4
+                    ? 'py-[5px]'
+                    : 'py-[8px]';
+              const ttdScalePct = Math.max(
+                60,
+                Math.min(140, Math.round(Number(tpl.ttdScalePct ?? 100)))
+              );
+              const ttdFactor = ttdScalePct / 100;
+              const stempelScalePct = Math.max(
+                70,
+                Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
+              );
+              const stempelFactor = stempelScalePct / 100;
+              const baseBox = isExtremePage4
+                ? 54
+                : isUltraDensePage4
+                  ? 60
+                  : isDensePage4
+                    ? 70
+                    : 80;
+              const ttdBoxHeightPx = Math.round(
+                baseBox * Math.max(0.85, Math.min(1.15, ttdFactor))
+              );
+              const ttdImgHeightPx = Math.min(
+                ttdBoxHeightPx - 4,
+                Math.round(58 * ttdFactor)
+              );
+              const ttdImgMaxHeightPx = ttdBoxHeightPx;
+              const stempelSizePx = Math.min(
+                ttdBoxHeightPx + 6,
+                Math.round(62 * stempelFactor)
+              );
+              const showStempelOnMudir =
+                Boolean(tpl.stempelUrl && tpl.stempelUrl.trim()) &&
+                tpl.stempelOnMudir !== false;
+
+              return (
+                <AutoFitPageBody
+                  depsKey={`p4-${student.id}-${report.semester}-${diniyahDescChars}-${catatanWaliTotalChars}-${activeDigitalSkills.length}-${ttdScalePct}-${stempelScalePct}`}
+                  className={
                     isExtremePage4
-                      ? 'text-[9px] leading-tight'
+                      ? 'px-8 pb-2 justify-start gap-1'
                       : isUltraDensePage4
-                        ? 'text-[9.5px] leading-snug'
+                        ? 'px-8 pb-2 justify-between gap-1.5'
                         : isDensePage4
-                          ? 'text-[10px] leading-snug'
-                          : 'text-[10.5px] leading-snug'
-                  }`}
+                          ? 'px-8 pb-2.5 justify-between gap-2'
+                          : 'px-8 pb-3 justify-between gap-3'
+                  }
                 >
-                  <thead>
-                    <tr className="bg-[#5E746C] text-white">
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[5%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        No
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[15%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Mata Pelajaran
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[19%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Kitab / Materi
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[7%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        KKM
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[8%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Nilai
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[46%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Deskripsi Capaian
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.diniyah.map((d) => {
-                      const pad = isExtremePage4
-                        ? 'py-[2px]'
-                        : isUltraDensePage4
-                          ? 'py-[2.5px]'
-                          : isDensePage4
-                            ? 'py-[3px]'
-                            : 'py-1';
-                      return (
-                        <tr key={d.no} className="even:bg-[#F4FBF8]">
-                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
-                            {d.no}
+                  {/* C. MATA PELAJARAN DINIYAH */}
+                  <div className="shrink-0">
+                    <div
+                      className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                      style={{ backgroundColor: theme.sectionSky }}
+                    >
+                      C. MATA PELAJARAN DINIYAH
+                    </div>
+                    <table className={`w-full border-collapse bg-white ${fontP4}`}>
+                      <thead>
+                        <tr className="bg-[#5E746C] text-white">
+                          <th className={`border border-slate-400 px-1.5 text-center w-[5%] ${padP4}`}>
+                            No
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[15%] ${padP4}`}>
+                            Mata Pelajaran
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[19%] ${padP4}`}>
+                            Kitab / Materi
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[7%] ${padP4}`}>
+                            KKM
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[8%] ${padP4}`}>
+                            Nilai
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[46%] ${padP4}`}>
+                            Deskripsi Capaian
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {report.diniyah.map((d) => (
+                          <tr key={d.no} className="even:bg-[#F4FBF8]">
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                              {d.no}
+                            </td>
+                            <td className={`border border-slate-300 px-2 font-semibold ${padP4}`}>
+                              {d.mataPelajaran}
+                            </td>
+                            <td className={`border border-slate-300 px-2 ${padP4}`}>
+                              {d.kitabMateri}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                              {d.kkm}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${padP4}`}>
+                              {d.nilai}
+                            </td>
+                            <td className={`border border-slate-300 px-2 text-slate-700 ${padP4}`}>
+                              {d.deskripsi}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr className="bg-emerald-50 font-bold">
+                          <td className={`border border-slate-300 px-1.5 ${padP4}`} />
+                          <td colSpan={3} className={`border border-slate-300 px-2 text-center ${padP4}`}>
+                            Rata-rata Nilai Diniyah
                           </td>
-                          <td className={`border border-slate-300 px-2 font-semibold ${pad}`}>
-                            {d.mataPelajaran}
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                            {diniyahAvg}
                           </td>
-                          <td className={`border border-slate-300 px-2 ${pad}`}>
-                            {d.kitabMateri}
-                          </td>
-                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
-                            {d.kkm}
-                          </td>
-                          <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${pad}`}>
-                            {d.nilai}
-                          </td>
-                          <td className={`border border-slate-300 px-2 text-slate-700 ${pad}`}>
-                            {d.deskripsi}
+                          <td className={`border border-slate-300 px-2 tabular-nums ${padP4}`}>
+                            Predikat: {diniyahPredikat}
                           </td>
                         </tr>
-                      );
-                    })}
-                    <tr className="bg-emerald-50 font-bold">
-                      <td
-                        className={`border border-slate-300 px-1.5 ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      />
-                      <td
-                        colSpan={3}
-                        className={`border border-slate-300 px-2 text-center ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Rata-rata Nilai Diniyah
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        {diniyahAvg}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 tabular-nums ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Predikat: {diniyahPredikat}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                      </tbody>
+                    </table>
+                  </div>
 
-              {/* D. SKILL DIGITAL */}
-              <div className="shrink-0">
-                <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
-                  style={{ backgroundColor: theme.sectionSky }}
-                >
-                  D. SKILL DIGITAL
-                </div>
-                <table
-                  className={`w-full border-collapse bg-white ${
-                    isExtremePage4
-                      ? 'text-[9px] leading-tight'
-                      : isUltraDensePage4
-                        ? 'text-[9.5px] leading-snug'
-                        : isDensePage4
-                          ? 'text-[10px] leading-snug'
-                          : 'text-[10.5px] leading-snug'
-                  }`}
-                >
-                  <thead>
-                    <tr className="bg-[#5E746C] text-white">
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[5%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        No
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-2 text-left w-[31%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Materi Skill
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[10%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        KKM
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[14%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Pengetahuan
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[14%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Keterampilan
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[14%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Nilai Akhir
-                      </th>
-                      <th
-                        className={`border border-slate-400 px-1.5 text-center w-[12%] ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Predikat
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeDigitalSkills.map((s) => {
-                      const pad = isExtremePage4
-                        ? 'py-[2px]'
-                        : isUltraDensePage4
-                          ? 'py-[2.5px]'
-                          : isDensePage4
-                            ? 'py-[3px]'
-                            : 'py-1';
-                      return (
-                        <tr key={`${s.no}-${s.materiSkill}`} className="even:bg-[#F4FBF8]">
-                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
-                            {s.no}
+                  {/* D. SKILL DIGITAL */}
+                  <div className="shrink-0">
+                    <div
+                      className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                      style={{ backgroundColor: theme.sectionSky }}
+                    >
+                      D. SKILL DIGITAL
+                    </div>
+                    <table className={`w-full border-collapse bg-white ${fontP4}`}>
+                      <thead>
+                        <tr className="bg-[#5E746C] text-white">
+                          <th className={`border border-slate-400 px-1.5 text-center w-[5%] ${padP4}`}>
+                            No
+                          </th>
+                          <th className={`border border-slate-400 px-2 text-left w-[31%] ${padP4}`}>
+                            Materi Skill
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[10%] ${padP4}`}>
+                            KKM
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[14%] ${padP4}`}>
+                            Pengetahuan
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[14%] ${padP4}`}>
+                            Keterampilan
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[14%] ${padP4}`}>
+                            Nilai Akhir
+                          </th>
+                          <th className={`border border-slate-400 px-1.5 text-center w-[12%] ${padP4}`}>
+                            Predikat
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeDigitalSkills.map((s) => (
+                          <tr key={`${s.no}-${s.materiSkill}`} className="even:bg-[#F4FBF8]">
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                              {s.no}
+                            </td>
+                            <td className={`border border-slate-300 px-2 font-semibold ${padP4}`}>
+                              {s.materiSkill}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                              {s.kkm}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                              {s.pengetahuan || '—'}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                              {s.keterampilan || '—'}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${padP4}`}>
+                              {s.nilaiAkhir || '—'}
+                            </td>
+                            <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${padP4}`}>
+                              {s.nilaiAkhir ? s.predikat : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr className="bg-emerald-50 font-bold">
+                          <td className={`border border-slate-300 px-1.5 ${padP4}`} />
+                          <td colSpan={4} className={`border border-slate-300 px-2 text-center ${padP4}`}>
+                            Rata-rata Skill Digital
                           </td>
-                          <td className={`border border-slate-300 px-2 font-semibold ${pad}`}>
-                            {s.materiSkill}
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                            {digitalAvg}
                           </td>
-                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
-                            {s.kkm}
-                          </td>
-                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
-                            {s.pengetahuan || '—'}
-                          </td>
-                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
-                            {s.keterampilan || '—'}
-                          </td>
-                          <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${pad}`}>
-                            {s.nilaiAkhir || '—'}
-                          </td>
-                          <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${pad}`}>
-                            {s.nilaiAkhir ? s.predikat : '—'}
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${padP4}`}>
+                            {digitalPredikat}
                           </td>
                         </tr>
-                      );
-                    })}
-                    <tr className="bg-emerald-50 font-bold">
-                      <td
-                        className={`border border-slate-300 px-1.5 ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      />
-                      <td
-                        colSpan={4}
-                        className={`border border-slate-300 px-2 text-center ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        Rata-rata Skill Digital
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        {digitalAvg}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                          isExtremePage4
-                            ? 'py-[2px]'
-                            : isUltraDensePage4
-                              ? 'py-[2.5px]'
-                              : isDensePage4
-                                ? 'py-[3px]'
-                                : 'py-1'
-                        }`}
-                      >
-                        {digitalPredikat}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              {/* E. KEHADIRAN & F. CATATAN WALI KELAS */}
-              <div className="shrink-0 grid grid-cols-12 gap-2.5">
-                <div className="col-span-4">
-                  <div
-                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1"
-                    style={{ backgroundColor: theme.sectionSky }}
-                  >
-                    E. KEHADIRAN
+                      </tbody>
+                    </table>
                   </div>
-                  <table
-                    className={`w-full border-collapse leading-snug bg-white ${
-                      isExtremePage4 ? 'text-[9.5px]' : 'text-[10px]'
+
+                  {/* E. KEHADIRAN & F. CATATAN WALI KELAS */}
+                  <div className="shrink-0 grid grid-cols-12 gap-3 items-stretch">
+                    <div className="col-span-4 flex flex-col">
+                      <div
+                        className="self-start text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1.5"
+                        style={{ backgroundColor: theme.sectionSky }}
+                      >
+                        E. KEHADIRAN
+                      </div>
+                      <table
+                        className={`w-full flex-1 border-collapse leading-snug bg-white ${
+                          isExtremePage4
+                            ? 'text-[9.5px]'
+                            : isUltraDensePage4
+                              ? 'text-[9.5px]'
+                              : isDensePage4
+                                ? 'text-[10px]'
+                                : 'text-[10.5px]'
+                        }`}
+                      >
+                        <thead>
+                          <tr className="bg-[#5E746C] text-white">
+                            <th className={`border border-slate-400 px-2 text-left ${padAttendance}`}>
+                              Keterangan
+                            </th>
+                            <th className={`border border-slate-400 px-2 text-center w-14 ${padAttendance}`}>
+                              Hari
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr className="even:bg-[#F4FBF8]">
+                            <td className={`border border-slate-300 px-2 font-normal ${padAttendance}`}>
+                              Sakit
+                            </td>
+                            <td className={`border border-slate-300 px-2 text-center font-bold tabular-nums ${padAttendance}`}>
+                              {report.kehadiran.sakit}
+                            </td>
+                          </tr>
+                          <tr className="even:bg-[#F4FBF8]">
+                            <td className={`border border-slate-300 px-2 font-normal ${padAttendance}`}>
+                              Izin
+                            </td>
+                            <td className={`border border-slate-300 px-2 text-center font-bold tabular-nums ${padAttendance}`}>
+                              {report.kehadiran.izin}
+                            </td>
+                          </tr>
+                          <tr className="even:bg-[#F4FBF8]">
+                            <td className={`border border-slate-300 px-2 font-normal ${padAttendance}`}>
+                              Alpa (tanpa keterangan)
+                            </td>
+                            <td className={`border border-slate-300 px-2 text-center font-bold tabular-nums ${padAttendance}`}>
+                              {report.kehadiran.alpa}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="col-span-8 flex flex-col">
+                      <div
+                        className="self-start text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1.5"
+                        style={{ backgroundColor: theme.sectionSky }}
+                      >
+                        F. CATATAN WALI KELAS
+                      </div>
+                      <div
+                        className={`flex-1 bg-white border border-slate-300 rounded-lg ${
+                          isExtremePage4
+                            ? 'p-1.5 text-[9px] leading-[1.24] space-y-0.5'
+                            : isUltraDensePage4
+                              ? 'p-2 text-[9.5px] leading-tight space-y-0.5'
+                              : isDensePage4
+                                ? 'p-2.5 text-[10px] leading-snug space-y-1'
+                                : 'min-h-[124px] p-3.5 text-[10.5px] leading-[1.45] space-y-2'
+                        }`}
+                      >
+                        <div>
+                          <span className="font-bold">Perkembangan:</span>{' '}
+                          {report.catatanWali.perkembangan}
+                        </div>
+                        <div>
+                          <span className="font-bold">Kekuatan:</span>{' '}
+                          {report.catatanWali.kekuatan}
+                        </div>
+                        <div>
+                          <span className="font-bold">Saran semester depan:</span>{' '}
+                          {report.catatanWali.saranSemesterDepan}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Keputusan Semester + Tempat/Tanggal + Pengesahan */}
+                  <div
+                    className={`shrink-0 ${
+                      isExtremePage4 || isUltraDensePage4 ? 'space-y-1.5' : 'space-y-2'
                     }`}
                   >
-                    <thead>
-                      <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[3px] px-2 text-left">
-                          Keterangan
-                        </th>
-                        <th className="border border-slate-400 py-[3px] px-2 text-center w-14">
-                          Hari
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="even:bg-[#F4FBF8]">
-                        <td className="border border-slate-300 py-[3px] px-2 font-normal">
-                          Sakit
-                        </td>
-                        <td className="border border-slate-300 py-[3px] px-2 text-center font-bold tabular-nums">
-                          {report.kehadiran.sakit}
-                        </td>
-                      </tr>
-                      <tr className="even:bg-[#F4FBF8]">
-                        <td className="border border-slate-300 py-[3px] px-2 font-normal">
-                          Izin
-                        </td>
-                        <td className="border border-slate-300 py-[3px] px-2 text-center font-bold tabular-nums">
-                          {report.kehadiran.izin}
-                        </td>
-                      </tr>
-                      <tr className="even:bg-[#F4FBF8]">
-                        <td className="border border-slate-300 py-[3px] px-2 font-normal">
-                          Alpa (tanpa keterangan)
-                        </td>
-                        <td className="border border-slate-300 py-[3px] px-2 text-center font-bold tabular-nums">
-                          {report.kehadiran.alpa}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="col-span-8">
-                  <div
-                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1"
-                    style={{ backgroundColor: theme.sectionSky }}
-                  >
-                    F. CATATAN WALI KELAS
-                  </div>
-                  <div
-                    className={`bg-white border border-slate-300 rounded-lg ${
-                      isExtremePage4
-                        ? 'p-1.5 text-[9px] leading-[1.24] space-y-0.5'
-                        : isUltraDensePage4
-                          ? 'p-2 text-[9.5px] leading-tight space-y-0.5'
-                          : isDensePage4
-                            ? 'p-2 text-[10px] leading-snug space-y-0.5'
-                            : 'p-2.5 text-[10.5px] leading-snug space-y-1'
-                    }`}
-                  >
-                    <div>
-                      <span className="font-bold">Perkembangan:</span>{' '}
-                      {report.catatanWali.perkembangan}
+                    <div
+                      className={`bg-white/85 border border-[#728C81] rounded-lg px-3.5 flex flex-wrap items-center gap-3 ${
+                        isExtremePage4 || isUltraDensePage4
+                          ? 'py-1.5 text-[10px]'
+                          : 'py-2 text-[10.5px]'
+                      }`}
+                    >
+                      <span className="font-bold">Keputusan semester:</span>
+                      {[
+                        'Lanjut ke semester genap',
+                        'Lanjut dengan bimbingan',
+                        'Naik tingkat program',
+                      ].map((opt) => (
+                        <span key={opt} className="inline-flex items-center gap-1">
+                          <span className="font-bold tabular-nums">
+                            ({report.keputusanSemester === opt ? '✓' : ' '})
+                          </span>
+                          <span>{opt}</span>
+                        </span>
+                      ))}
                     </div>
-                    <div>
-                      <span className="font-bold">Kekuatan:</span>{' '}
-                      {report.catatanWali.kekuatan}
+
+                    <div
+                      className={`text-right text-slate-800 font-semibold tabular-nums ${
+                        isExtremePage4 || isUltraDensePage4 ? 'text-[10px]' : 'text-[10.5px]'
+                      }`}
+                    >
+                      {tpl.kotaTanggal}, {effectiveTanggalRapor}
                     </div>
-                    <div>
-                      <span className="font-bold">Saran semester depan:</span>{' '}
-                      {report.catatanWali.saranSemesterDepan}
-                    </div>
-                  </div>
-                </div>
-              </div>
 
-              {/* Keputusan Semester + Tempat/Tanggal + Pengesahan */}
-              <div className="mt-auto pt-1 shrink-0 space-y-1.5">
-                <div className="bg-white/80 border border-[#728C81] rounded-lg px-3 py-1.5 text-[10px] flex flex-wrap items-center gap-3">
-                  <span className="font-bold">Keputusan semester:</span>
-                  {[
-                    'Lanjut ke semester genap',
-                    'Lanjut dengan bimbingan',
-                    'Naik tingkat program',
-                  ].map((opt) => (
-                    <span key={opt} className="inline-flex items-center gap-1">
-                      <span className="font-bold tabular-nums">
-                        ({report.keputusanSemester === opt ? '✓' : ' '})
-                      </span>
-                      <span>{opt}</span>
-                    </span>
-                  ))}
-                </div>
-
-                <div className="text-right text-[10px] text-slate-800 font-semibold tabular-nums">
-                  {tpl.kotaTanggal}, {effectiveTanggalRapor}
-                </div>
-
-                {(() => {
-                  const ttdScalePct = Math.max(
-                    60,
-                    Math.min(140, Math.round(Number(tpl.ttdScalePct ?? 100)))
-                  );
-                  const ttdFactor = ttdScalePct / 100;
-                  const stempelScalePct = Math.max(
-                    70,
-                    Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
-                  );
-                  const stempelFactor = stempelScalePct / 100;
-                  const baseBox = isExtremePage4 ? 54 : isUltraDensePage4 ? 60 : 68;
-                  const ttdBoxHeightPx = Math.round(
-                    baseBox * Math.max(0.85, Math.min(1.15, ttdFactor))
-                  );
-                  const ttdImgHeightPx = Math.min(
-                    ttdBoxHeightPx - 4,
-                    Math.round(56 * ttdFactor)
-                  );
-                  const ttdImgMaxHeightPx = ttdBoxHeightPx;
-                  const stempelSizePx = Math.min(
-                    ttdBoxHeightPx + 6,
-                    Math.round(60 * stempelFactor)
-                  );
-                  const showStempelOnMudir =
-                    Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
-
-                  return (
                     <table className="w-full border-collapse text-[10px] leading-tight bg-white text-center">
                       <thead>
                         <tr className="bg-slate-950 text-white">
-                          <th className="border border-slate-700 py-1 px-2 w-1/3">
+                          <th className="border border-slate-700 py-1.5 px-2 w-1/3">
                             Kepala Unit MDA
                           </th>
-                          <th className="border border-slate-700 py-1 px-2 w-1/3">
+                          <th className="border border-slate-700 py-1.5 px-2 w-1/3">
                             Wali Kelas
                           </th>
-                          <th className="border border-slate-700 py-1 px-2 w-1/3">
+                          <th className="border border-slate-700 py-1.5 px-2 w-1/3">
                             Mudir / Kepala Pesantren
                           </th>
                         </tr>
@@ -2272,7 +2000,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                                   src={period.ttdKepalaUnitUrl}
                                   alt="TTD Kepala Unit MDA"
                                   mode="signature"
-                                  className="object-contain"
+                                  className="object-contain bg-transparent"
                                   style={{
                                     height: `${ttdImgHeightPx}px`,
                                     maxHeight: `${ttdImgMaxHeightPx}px`,
@@ -2294,7 +2022,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                                   src={waliTeacher.ttdUrl}
                                   alt="TTD Wali Kelas"
                                   mode="signature"
-                                  className="object-contain"
+                                  className="object-contain bg-transparent"
                                   style={{
                                     height: `${ttdImgHeightPx}px`,
                                     maxHeight: `${ttdImgMaxHeightPx}px`,
@@ -2317,7 +2045,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                                   alt="Stempel Lembaga"
                                   mode="stamp"
                                   maxWidth={240}
-                                  className="absolute left-3 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20"
+                                  className="absolute left-2 top-1/2 -translate-y-1/2 object-contain pointer-events-none bg-transparent mix-blend-multiply opacity-90 z-10"
                                   style={{
                                     width: `${stempelSizePx}px`,
                                     height: `${stempelSizePx}px`,
@@ -2329,7 +2057,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                                   src={period.ttdMudirUrl}
                                   alt="TTD Mudir Pesantren"
                                   mode="signature"
-                                  className="relative z-10 object-contain"
+                                  className="relative z-20 object-contain bg-transparent"
                                   style={{
                                     height: `${ttdImgHeightPx}px`,
                                     maxHeight: `${ttdImgMaxHeightPx}px`,
@@ -2346,13 +2074,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         </tr>
                       </tbody>
                     </table>
-                  );
-                })()}
-              </div>
-            </div>
+                  </div>
+                </AutoFitPageBody>
+              );
+            })()}
 
             {/* 3. Footer Gradasi MDA Tetap */}
-            <MdaFooter compact showMotto={false} />
+            <MdaFooter
+              compact={isDensePage4 || isUltraDensePage4 || isExtremePage4}
+              showMotto={false}
+            />
           </section>
         </ScaledA4Page>
 
@@ -2389,7 +2120,10 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             </div>
 
             {/* 2. Area Konten Utama */}
-            <div className="relative z-10 px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-2.5 overflow-hidden">
+            <AutoFitPageBody
+              depsKey={`p5-${student.id}-${report.semester}-${effectivePortfolioSummary.length}-${sidangVisualItems.length}`}
+              className="px-8 pb-3 justify-between gap-2.5"
+            >
               {/* Judul Karya & Nama Pelajaran */}
               <div className="shrink-0 flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
@@ -2496,7 +2230,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* Bottom Group: Ringkasan Narasi Besar & Banner Link + QR Code */}
-              <div className="mt-auto shrink-0 flex flex-col gap-2.5">
+              <div className="shrink-0 flex flex-col gap-2.5">
                 {/* 2. Blok "Ringkasan Perkembangan Karya & Kompetensi" (Bahasa Orang Tua) */}
                 <div
                   className={`shrink-0 bg-white border border-emerald-300 rounded-2xl shadow-xs ${
@@ -2525,7 +2259,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 {/* 3. Banner Bawah: 2 Link Clickable + QR Code Otomatis */}
                 <PortfolioLinksBanner />
               </div>
-            </div>
+            </AutoFitPageBody>
 
             {/* 3. Footer Gradasi MDA Tetap */}
             <MdaFooter showMotto={false} />
