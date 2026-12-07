@@ -150,18 +150,38 @@
 
   .print-only-wrapper {
     display: block !important;
+    min-height: 0 !important;
+    height: auto !important;
     padding: 0 !important;
     margin: 0 !important;
     background: #ffffff !important;
     overflow: visible !important;
   }
 
+  .rapor-page-sheet {
+    display: block !important;
+    width: 210mm !important;
+    height: 296.5mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  .rapor-page-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
   .a4-scale-outer,
   .a4-scale-inner {
     width: 210mm !important;
-    height: 297mm !important;
+    height: 296.5mm !important;
     transform: none !important;
-    overflow: visible !important;
+    overflow: hidden !important;
     box-shadow: none !important;
     border-radius: 0 !important;
     margin: 0 !important;
@@ -169,14 +189,24 @@
 
   .rapor-a4-page {
     width: 210mm !important;
-    min-height: 297mm !important;
-    height: 297mm !important;
+    min-height: 296.5mm !important;
+    height: 296.5mm !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
     margin: 0 !important;
     box-shadow: none !important;
     border-radius: 0 !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
     page-break-after: always;
     break-after: page;
-    overflow: hidden;
+  }
+
+  .rapor-page-sheet .rapor-a4-page {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 
   .rapor-a4-page:last-child {

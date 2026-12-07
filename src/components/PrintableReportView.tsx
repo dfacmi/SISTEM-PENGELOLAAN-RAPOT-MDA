@@ -32,7 +32,7 @@ import { MdaLogo, PortfolioArtwork, StudentAvatar } from './MdaLogo';
 import { TahfidzJuzDonutChart } from './TahfidzJuzDonutChart';
 
 const A4_WIDTH_PX = 794;
-const A4_HEIGHT_PX = 1123;
+const A4_HEIGHT_PX = 1121;
 const TRANSPARENT_PIXEL =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -42,7 +42,7 @@ const ScaledA4Page: React.FC<{
   totalPages: number;
   children: React.ReactNode;
 }> = ({ scale, pageNumber, totalPages, children }) => (
-  <div className="print:block">
+  <div className="rapor-page-sheet print:block">
     <div className="no-print text-center mb-1.5 sm:hidden">
       <span className="inline-block px-3 py-0.5 rounded-full bg-white/90 border border-slate-300 text-[11px] font-semibold text-slate-700 tabular-nums">
         Halaman {pageNumber} / {totalPages}
@@ -369,7 +369,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
       const imgX = 0;
       const imgY = 0;
       const imgWidth = 210;
-      const imgHeight = 297;
+      const imgHeight = 296.5;
 
       for (let i = 0; i < pages.length; i++) {
         setExportProgress(`Membuat PDF (${i + 1}/${pages.length})...`);
@@ -506,9 +506,53 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
     }
   };
 
-  const MdaFooter = ({ showMotto = true }: { showMotto?: boolean }) => (
+  const pesanWaliLen = (report.catatanWali.pesanSingkat || '').trim().length;
+  const isDensePage2 = pesanWaliLen > 200;
+
+  const sikapTotalChars = report.sikap.reduce(
+    (sum, item) => sum + (item.aspek?.length || 0) + (item.deskripsi?.length || 0),
+    0
+  );
+  const cbTotalChars = report.characterPrograms.reduce(
+    (sum, item) => sum + (item.kegiatan?.length || 0) + (item.keterangan?.length || 0),
+    0
+  );
+  const tahfidzDescLen = (report.tahfidz.deskripsi || '').trim().length;
+  const isDensePage3 =
+    sikapTotalChars > 460 || cbTotalChars > 240 || tahfidzDescLen > 160;
+
+  const diniyahDescChars = report.diniyah.reduce(
+    (sum, item) => sum + (item.deskripsi?.length || 0) + (item.kitabMateri?.length || 0),
+    0
+  );
+  const catatanWaliTotalChars =
+    (report.catatanWali.perkembangan || '').length +
+    (report.catatanWali.kekuatan || '').length +
+    (report.catatanWali.saranSemesterDepan || '').length;
+  const isDensePage4 =
+    diniyahDescChars > 300 ||
+    catatanWaliTotalChars > 300 ||
+    report.diniyah.length > 5 ||
+    activeDigitalSkills.length > 5;
+  const isUltraDensePage4 =
+    diniyahDescChars > 440 ||
+    catatanWaliTotalChars > 430 ||
+    report.diniyah.length > 6 ||
+    activeDigitalSkills.length > 6;
+
+  const isDensePage5 = effectivePortfolioSummary.length > 340;
+
+  const MdaFooter = ({
+    showMotto = true,
+    compact = false,
+  }: {
+    showMotto?: boolean;
+    compact?: boolean;
+  }) => (
     <div
-      className="mt-auto shrink-0 px-8 py-3 flex items-center justify-between gap-4 text-[10px] text-slate-950"
+      className={`mt-auto shrink-0 px-8 flex items-center justify-between gap-4 text-slate-950 ${
+        compact ? 'py-2 text-[9.5px]' : 'py-2.5 text-[10px]'
+      }`}
       style={{
         background: theme.footerGradient,
         fontFamily: 'Arial, Helvetica, sans-serif',
@@ -732,7 +776,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[0] = el;
             }}
-            className="rapor-a4-page rapor-document-arial relative w-[210mm] h-[297mm] overflow-hidden flex flex-col justify-between text-white shrink-0"
+            className="rapor-a4-page rapor-document-arial relative w-[210mm] h-[296.5mm] box-border overflow-hidden flex flex-col text-white shrink-0"
             style={{
               background: theme.bannerGradient,
               fontFamily: 'Arial, Helvetica, sans-serif',
@@ -747,7 +791,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               />
             )}
 
-            <div className="m-6 flex-1 border-2 border-white/80 rounded-2xl px-10 py-10 flex flex-col justify-between relative z-10 overflow-hidden">
+            <div className="m-6 flex-1 min-h-0 border-2 border-white/80 rounded-2xl px-10 py-8 flex flex-col justify-between relative z-10 overflow-hidden">
               {/* 1. Top row */}
               <div className="flex items-start justify-between gap-4 shrink-0">
                 <div className="inline-flex items-center justify-center bg-white rounded-2xl px-5 py-3 shadow-md shrink-0">
@@ -764,7 +808,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   style={{
                     fontFamily: 'Arial, Helvetica, sans-serif',
                     fontWeight: 700,
-                    fontSize: '56px',
+                    fontSize: '54px',
                     lineHeight: 1.12,
                     color: '#FFFFFF',
                     textShadow: '0px 4px 10px rgba(0, 0, 0, 0.28)',
@@ -815,15 +859,15 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* 3. Stylized MDA Studio Banner */}
-              <div className="shrink-0 rounded-2xl bg-slate-950/35 border border-white/25 p-6 space-y-3 backdrop-blur-[2px] shadow-sm">
-                <div className="space-y-2">
+              <div className="shrink-0 rounded-2xl bg-slate-950/35 border border-white/25 p-5 space-y-2.5 backdrop-blur-[2px] shadow-sm">
+                <div className="space-y-1.5">
                   <div className="text-xs font-bold tracking-wider text-emerald-300">
                     PROGRAM TAHFIDZ &amp; TEKNOLOGI DIGITAL
                   </div>
                   <div className="text-sm font-medium text-white/95 leading-relaxed">
                     {tpl.coverTagline}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1 text-xs font-semibold text-emerald-200 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-xs font-semibold text-emerald-200 tabular-nums">
                     <span>ID: {student.nisnMda}</span>
                     <span>·</span>
                     <span>{student.kelas}</span>
@@ -835,7 +879,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-pdf-link="true"
-                    className="pt-3 border-t border-white/15 flex flex-col gap-1 no-underline"
+                    className="pt-2.5 border-t border-white/15 flex flex-col gap-1 no-underline"
                   >
                     <span className="text-[10px] uppercase tracking-wider text-emerald-200 font-bold">
                       Link Portofolio Online Santri:
@@ -845,7 +889,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     </span>
                   </a>
                 ) : (
-                  <div className="pt-3 border-t border-white/15 flex flex-col gap-1">
+                  <div className="pt-2.5 border-t border-white/15 flex flex-col gap-1">
                     <span className="text-[10px] uppercase tracking-wider text-emerald-200 font-bold">
                       Link Portofolio Online Santri:
                     </span>
@@ -857,14 +901,14 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* 4. Student Name Plaque */}
-              <div className="mb-8 shrink-0 mx-auto w-full max-w-[460px] bg-white border-[3px] border-[#00B0FF] rounded-lg py-4 px-6 text-center shadow-lg">
-                <div className="font-bold text-[23px] leading-[1.3] text-slate-950 tracking-wide uppercase">
+              <div className="mb-4 shrink-0 mx-auto w-full max-w-[460px] bg-white border-[3px] border-[#00B0FF] rounded-lg py-3.5 px-6 text-center shadow-lg">
+                <div className="font-bold text-[22px] leading-[1.3] text-slate-950 tracking-wide uppercase">
                   {student.nama}
                 </div>
               </div>
             </div>
 
-            <div className="relative z-10">
+            <div className="mt-auto relative z-10 shrink-0">
               <MdaFooter showMotto={false} />
             </div>
           </section>
@@ -876,47 +920,48 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[1] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] flex flex-col justify-between text-slate-900 overflow-hidden shrink-0"
+            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
-            <div className="p-8 space-y-5 flex-1">
-              {/* Header */}
-              <div className="flex items-start justify-between gap-4">
-                <MdaLogo size="md" customLogoUrl={tpl.customLogoUrl} />
-                <div className="text-right leading-snug">
-                  <div className="font-bold text-lg text-slate-900 uppercase">
-                    {tpl.judulRapor}
-                  </div>
-                  <div className="text-xs font-bold text-sky-600 tabular-nums">
-                    Semester {report.semester} Tahun Akademik {report.tahunAkademik}
-                  </div>
-                  <div className="text-[11px] font-semibold text-slate-700">
-                    {tpl.namaLembaga} · {tpl.namaPesantren}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Alamat : {tpl.alamat}
-                  </div>
+            {/* 1. Kop Header Tetap */}
+            <div className="px-8 pt-6 pb-2.5 shrink-0 flex items-start justify-between gap-4">
+              <MdaLogo size="md" customLogoUrl={tpl.customLogoUrl} />
+              <div className="text-right leading-snug min-w-0">
+                <div className="font-bold text-lg text-slate-900 uppercase">
+                  {tpl.judulRapor}
+                </div>
+                <div className="text-xs font-bold text-sky-600 tabular-nums">
+                  Semester {report.semester} Tahun Akademik {report.tahunAkademik}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-700">
+                  {tpl.namaLembaga} · {tpl.namaPesantren}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Alamat : {tpl.alamat}
                 </div>
               </div>
+            </div>
 
+            {/* 2. Area Konten Utama */}
+            <div className="px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-3 overflow-hidden">
               {/* Banner Title */}
-              <div className="bg-[#647D73] text-white text-center font-bold text-base py-2.5 rounded-lg">
+              <div className="shrink-0 bg-[#647D73] text-white text-center font-bold text-base py-2 rounded-lg">
                 {tpl.subjudulCompetence}
               </div>
 
-              {/* Profile Card (Vertical Stacked Identity Details) */}
-              <div className="bg-white/85 border border-[#728C81] rounded-xl p-4 flex items-center gap-5">
+              {/* Profile Card */}
+              <div className="shrink-0 bg-white/85 border border-[#728C81] rounded-xl p-3.5 flex items-center gap-5">
                 <StudentAvatar
                   name={student.nama}
                   fotoUrl={student.fotoUrl}
                   className="w-24 h-28 text-2xl shrink-0"
                 />
-                <div className="space-y-1 text-xs leading-snug">
+                <div className="space-y-1 text-xs leading-snug min-w-0">
                   <div className="font-bold text-slate-700 tabular-nums">{student.nisnMda}</div>
-                  <div className="font-bold text-xl text-slate-950">{student.nama}</div>
+                  <div className="font-bold text-xl text-slate-950 leading-tight">{student.nama}</div>
                   <div className="font-bold text-slate-900">{student.program}</div>
                   <div className="text-slate-700 tabular-nums">
                     Semester {report.semester} Tahun Akademik {report.tahunAkademik}
@@ -931,15 +976,15 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* RINGKASAN CAPAIAN */}
-              <div>
+              <div className="shrink-0">
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full mb-3"
+                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1 rounded-full mb-2"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   RINGKASAN CAPAIAN
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {[
                     ['Penguasaan Multimedia', report.pilar.penguasaanMultimedia],
                     ['Diniyah dan Pembelajaran', report.pilar.diniyahPembelajaran],
@@ -948,7 +993,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     ['Character Building', report.pilar.characterBuilding],
                   ].map(([label, pct]) => (
                     <div key={label as string} className="flex items-center gap-3">
-                      <div className="relative flex-1 h-8 bg-white rounded-full border border-emerald-200 overflow-hidden flex items-center">
+                      <div className="relative flex-1 h-[30px] bg-white rounded-full border border-emerald-200 overflow-hidden flex items-center">
                         <div
                           className="h-full rounded-full"
                           style={{
@@ -961,7 +1006,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         </span>
                       </div>
                       <div
-                        className="w-20 h-8 text-white rounded-full flex items-center justify-center text-xs font-bold tabular-nums shrink-0"
+                        className="w-20 h-[30px] text-white rounded-full flex items-center justify-center text-xs font-bold tabular-nums shrink-0"
                         style={{ backgroundColor: theme.darkPill }}
                       >
                         {pct}%
@@ -969,21 +1014,21 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     </div>
                   ))}
                 </div>
-                <div className="text-[10px] italic text-slate-600 mt-2">
+                <div className="text-[10px] italic text-slate-600 mt-1.5">
                   Dasar Perhitungan : Kalkulasi penilaian direktarium selama satu semester.
                 </div>
               </div>
 
               {/* RINGKASAN MDA SEMESTER INI */}
-              <div>
+              <div className="shrink-0">
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1.5 rounded-full mb-3"
+                  className="inline-block text-slate-950 font-bold text-xs px-4 py-1 rounded-full mb-2"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   RINGKASAN MDA SEMESTER INI
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-3 gap-2.5">
                   {[
                     ['Character Building', String(report.kpiMda.characterBuildingCount)],
                     ['Multimedia Project', String(report.kpiMda.multimediaProjectCount)],
@@ -994,7 +1039,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   ].map(([title, val]) => (
                     <div
                       key={title}
-                      className="bg-white border border-slate-200 rounded-xl p-2.5 flex flex-col justify-between gap-2"
+                      className="bg-white border border-slate-200 rounded-xl p-2 flex flex-col justify-between gap-1.5"
                     >
                       <div className="text-xs font-semibold text-slate-800 text-center">
                         {title}
@@ -1008,12 +1053,17 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* Pesan Wali Kelas */}
-              <div className="bg-white/75 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-center text-slate-800">
+              <div
+                className={`shrink-0 bg-white/75 border border-emerald-200 rounded-xl text-center text-slate-800 leading-snug ${
+                  isDensePage2 ? 'px-3.5 py-2 text-[11px]' : 'px-4 py-2.5 text-xs'
+                }`}
+              >
                 <span className="font-bold">Pesan wali kelas:</span>{' '}
                 <span className="italic">{report.catatanWali.pesanSingkat}</span>
               </div>
             </div>
 
+            {/* 3. Footer Gradasi MDA Tetap */}
             <MdaFooter showMotto />
           </section>
         </ScaledA4Page>
@@ -1024,32 +1074,37 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[2] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] px-8 pt-6 pb-8 flex flex-col justify-between gap-2 text-slate-900 overflow-hidden shrink-0"
+            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
-            <div className="space-y-2.5">
-              {/* Sub-header */}
-              <div className="flex items-start justify-between gap-4">
-                <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
-                <div className="text-right leading-snug">
-                  <div className="font-bold text-base text-slate-900 uppercase">
-                    {tpl.judulRapor}
-                  </div>
-                  <div className="text-xs font-bold text-sky-600 tabular-nums">
-                    Semester {report.semester} Tahun Akademik {report.tahunAkademik}
-                  </div>
-                  <div className="text-[11px] text-slate-700">
-                    Nama Santri: {student.nama} · Kelas: {student.kelas}
-                  </div>
+            {/* 1. Kop Header Tetap */}
+            <div className="px-8 pt-5 pb-2 shrink-0 flex items-start justify-between gap-4">
+              <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
+              <div className="text-right leading-snug min-w-0">
+                <div className="font-bold text-base text-slate-900 uppercase">
+                  {tpl.judulRapor}
+                </div>
+                <div className="text-xs font-bold text-sky-600 tabular-nums">
+                  Semester {report.semester} Tahun Akademik {report.tahunAkademik}
+                </div>
+                <div className="text-[11px] text-slate-700">
+                  Nama Santri: {student.nama} · Kelas: {student.kelas}
                 </div>
               </div>
+            </div>
 
+            {/* 2. Area Konten Utama (Rapat & Seragam tanpa celah kosong di tengah) */}
+            <div
+              className={`px-8 pb-2.5 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
+                isDensePage3 ? 'gap-2' : 'gap-2.5'
+              }`}
+            >
               {/* A. SIKAP DAN KARAKTER */}
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="shrink-0">
+                <div className="flex items-center justify-between gap-2 mb-1">
                   <div
                     className="text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
                     style={{ backgroundColor: theme.sectionSky }}
@@ -1061,16 +1116,20 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </div>
                 </div>
 
-                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                <table
+                  className={`w-full border-collapse leading-snug bg-white ${
+                    isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                  }`}
+                >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[30%]">
+                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[29%]">
                         Aspek
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[9%]">
+                      <th className="border border-slate-400 py-[3.5px] px-1.5 text-center w-[9%]">
                         Predikat
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[61%]">
+                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[62%]">
                         Deskripsi Singkat
                       </th>
                     </tr>
@@ -1078,13 +1137,13 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   <tbody>
                     {report.sikap.map((s) => (
                       <tr key={s.aspek}>
-                        <td className="border border-slate-300 py-[4px] px-2 font-normal text-slate-900">
+                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal text-slate-900">
                           {s.aspek}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3.5px] px-1.5 text-center font-bold tabular-nums">
                           {s.predikat}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 text-slate-700">
+                        <td className="border border-slate-300 py-[3.5px] px-2 text-slate-700">
                           {s.deskripsi}
                         </td>
                       </tr>
@@ -1094,27 +1153,31 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* CHARACTER BUILDING PROGRAM */}
-              <div>
+              <div className="shrink-0">
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   CHARACTER BUILDING PROGRAM
                 </div>
 
-                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                <table
+                  className={`w-full border-collapse leading-snug bg-white ${
+                    isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                  }`}
+                >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[21%]">
+                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[21%]">
                         Kegiatan
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[29%]">
+                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[29%]">
                         Keterangan
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[21%]">
+                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[21%]">
                         Kegiatan
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[29%]">
+                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[29%]">
                         Keterangan
                       </th>
                     </tr>
@@ -1125,16 +1188,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                       const right = report.characterPrograms[rowIdx + 4];
                       return (
                         <tr key={rowIdx}>
-                          <td className="border border-slate-300 py-[4px] px-2 font-bold text-slate-950">
+                          <td className="border border-slate-300 py-[3.5px] px-2 font-bold text-slate-950">
                             {left?.kegiatan || ''}
                           </td>
-                          <td className="border border-slate-300 py-[4px] px-2 text-slate-800">
+                          <td className="border border-slate-300 py-[3.5px] px-2 text-slate-800">
                             {left?.keterangan || ''}
                           </td>
-                          <td className="border border-slate-300 py-[4px] px-2 font-bold text-slate-950">
+                          <td className="border border-slate-300 py-[3.5px] px-2 font-bold text-slate-950">
                             {right?.kegiatan || ''}
                           </td>
-                          <td className="border border-slate-300 py-[4px] px-2 text-slate-800">
+                          <td className="border border-slate-300 py-[3.5px] px-2 text-slate-800">
                             {right?.keterangan || ''}
                           </td>
                         </tr>
@@ -1145,22 +1208,26 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* B. TAHFIDZ AL-QUR'AN */}
-              <div>
+              <div className="shrink-0">
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   B. TAHFIDZ AL-QUR&apos;AN
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                  <table
+                    className={`w-full border-collapse leading-snug bg-white ${
+                      isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                    }`}
+                  >
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[4px] px-2 text-left w-[56%]">
+                        <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[56%]">
                           Capaian Hafalan
                         </th>
-                        <th className="border border-slate-400 py-[4px] px-2 text-center w-[44%]">
+                        <th className="border border-slate-400 py-[3.5px] px-2 text-center w-[44%]">
                           Isian
                         </th>
                       </tr>
@@ -1174,10 +1241,10 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         ['Total Murojaah', report.tahfidz.totalMurojaah],
                       ].map(([lbl, val]) => (
                         <tr key={lbl}>
-                          <td className="border border-slate-300 py-[4px] px-2 font-normal text-slate-800">
+                          <td className="border border-slate-300 py-[3.5px] px-2 font-normal text-slate-800">
                             {lbl}
                           </td>
-                          <td className="border border-slate-300 py-[4px] px-2 text-center font-bold text-slate-950 tabular-nums">
+                          <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold text-slate-950 tabular-nums">
                             {val || '—'}
                           </td>
                         </tr>
@@ -1185,16 +1252,20 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     </tbody>
                   </table>
 
-                  <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                  <table
+                    className={`w-full border-collapse leading-snug bg-white ${
+                      isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                    }`}
+                  >
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[4px] px-2 text-left">
+                        <th className="border border-slate-400 py-[3.5px] px-2 text-left">
                           Aspek Penilaian
                         </th>
-                        <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[18%]">
+                        <th className="border border-slate-400 py-[3.5px] px-1.5 text-center w-[18%]">
                           Nilai
                         </th>
-                        <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[22%]">
+                        <th className="border border-slate-400 py-[3.5px] px-1.5 text-center w-[22%]">
                           Predikat
                         </th>
                       </tr>
@@ -1207,25 +1278,25 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         ['Ketepatan ayat', report.tahfidz.ketepatanAyat],
                       ].map(([lbl, val]) => (
                         <tr key={lbl as string}>
-                          <td className="border border-slate-300 py-[4px] px-2 font-normal text-slate-800">
+                          <td className="border border-slate-300 py-[3.5px] px-2 font-normal text-slate-800">
                             {lbl}
                           </td>
-                          <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
+                          <td className="border border-slate-300 py-[3.5px] px-1.5 text-center font-bold tabular-nums">
                             {val}
                           </td>
-                          <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
+                          <td className="border border-slate-300 py-[3.5px] px-1.5 text-center font-bold tabular-nums">
                             {hitungPredikatByKkm(Number(val), kkmTahfidz)}
                           </td>
                         </tr>
                       ))}
                       <tr className="bg-emerald-50 font-bold">
-                        <td className="border border-slate-300 py-[4px] px-2">
+                        <td className="border border-slate-300 py-[3.5px] px-2">
                           Nilai akhir tahfidz
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[3.5px] px-1.5 text-center tabular-nums">
                           {report.tahfidz.nilaiAkhir}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td className="border border-slate-300 py-[3.5px] px-1.5 text-center tabular-nums">
                           {report.tahfidz.predikat}
                         </td>
                       </tr>
@@ -1234,7 +1305,11 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 </div>
 
                 <div className="mt-1.5 bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center justify-between gap-3">
-                  <div className="flex-1 min-w-0 text-[10.5px] leading-snug">
+                  <div
+                    className={`flex-1 min-w-0 leading-snug ${
+                      isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                    }`}
+                  >
                     <span className="font-bold text-slate-950">Deskripsi capaian tahfidz:</span>{' '}
                     <span className="text-slate-700">{report.tahfidz.deskripsi}</span>
                   </div>
@@ -1247,79 +1322,82 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* KETERANGAN PENILAIAN */}
+              <div className="shrink-0 space-y-1.5">
+                <div
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
+                  style={{ backgroundColor: theme.sectionSky }}
+                >
+                  KETERANGAN PENILAIAN
+                </div>
+                <table className="w-full border-collapse text-[10px] leading-snug bg-white text-center">
+                  <thead>
+                    <tr className="bg-slate-950 text-white">
+                      <th className="border border-slate-700 py-[3.5px] px-2 text-left">Predikat</th>
+                      <th className="border border-slate-700 py-[3.5px] px-2">A</th>
+                      <th className="border border-slate-700 py-[3.5px] px-2">B</th>
+                      <th className="border border-slate-700 py-[3.5px] px-2">C</th>
+                      <th className="border border-slate-700 py-[3.5px] px-2">D</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
+                        Tahfidz &amp; Digital (KKM {boundsDigital.kkm})
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        {boundsDigital.minA}–100
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        {boundsDigital.minB}–{boundsDigital.minA - 1}
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        {boundsDigital.minC}–{boundsDigital.minB - 1}
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        &lt; {boundsDigital.minC}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
+                        Diniyah (KKM {boundsDiniyah.kkm})
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        {boundsDiniyah.minA}–100
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        {boundsDiniyah.minB}–{boundsDiniyah.minA - 1}
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        {boundsDiniyah.minC}–{boundsDiniyah.minB - 1}
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                        &lt; {boundsDiniyah.minC}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
+                        Kategori
+                      </td>
+                      <td className="border border-slate-300 py-[3.5px] px-2">Sangat Baik</td>
+                      <td className="border border-slate-300 py-[3.5px] px-2">Baik</td>
+                      <td className="border border-slate-300 py-[3.5px] px-2">Cukup</td>
+                      <td className="border border-slate-300 py-[3.5px] px-2">Perlu Bimbingan</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div className="text-[10.5px] leading-snug text-slate-700 tabular-nums pt-0.5">
+                  <span className="font-bold">KKM (Kriteria Ketuntasan Minimal):</span> Diniyah{' '}
+                  <span className="font-bold">{kkmDiniyah}</span> · Tahfidz{' '}
+                  <span className="font-bold">{kkmTahfidz}</span> · Skill Digital{' '}
+                  <span className="font-bold">{kkmDigital}</span>
+                </div>
+              </div>
             </div>
 
-            {/* KETERANGAN PENILAIAN */}
-            <div className="shrink-0 space-y-1.5">
-              <div
-                className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full"
-                style={{ backgroundColor: theme.sectionSky }}
-              >
-                KETERANGAN PENILAIAN
-              </div>
-              <table className="w-full border-collapse text-[10.5px] leading-snug bg-white text-center">
-                <thead>
-                  <tr className="bg-slate-950 text-white">
-                    <th className="border border-slate-700 py-[3.5px] px-2 text-left">Predikat</th>
-                    <th className="border border-slate-700 py-[3.5px] px-2">A</th>
-                    <th className="border border-slate-700 py-[3.5px] px-2">B</th>
-                    <th className="border border-slate-700 py-[3.5px] px-2">C</th>
-                    <th className="border border-slate-700 py-[3.5px] px-2">D</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
-                      Tahfidz &amp; Digital (KKM {boundsDigital.kkm})
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      {boundsDigital.minA}–100
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      {boundsDigital.minB}–{boundsDigital.minA - 1}
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      {boundsDigital.minC}–{boundsDigital.minB - 1}
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      &lt; {boundsDigital.minC}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
-                      Diniyah (KKM {boundsDiniyah.kkm})
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      {boundsDiniyah.minA}–100
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      {boundsDiniyah.minB}–{boundsDiniyah.minA - 1}
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      {boundsDiniyah.minC}–{boundsDiniyah.minB - 1}
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
-                      &lt; {boundsDiniyah.minC}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
-                      Kategori
-                    </td>
-                    <td className="border border-slate-300 py-[3.5px] px-2">Sangat Baik</td>
-                    <td className="border border-slate-300 py-[3.5px] px-2">Baik</td>
-                    <td className="border border-slate-300 py-[3.5px] px-2">Cukup</td>
-                    <td className="border border-slate-300 py-[3.5px] px-2">Perlu Bimbingan</td>
-                  </tr>
-                </tbody>
-              </table>
-              <div className="text-[11px] leading-snug text-slate-700 tabular-nums pt-0.5">
-                <span className="font-bold">KKM (Kriteria Ketuntasan Minimal):</span> Diniyah{' '}
-                <span className="font-bold">{kkmDiniyah}</span> · Tahfidz{' '}
-                <span className="font-bold">{kkmTahfidz}</span> · Skill Digital{' '}
-                <span className="font-bold">{kkmDigital}</span>
-              </div>
-            </div>
+            {/* 3. Footer Gradasi MDA Tetap */}
+            <MdaFooter compact showMotto={false} />
           </section>
         </ScaledA4Page>
 
@@ -1329,56 +1407,89 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[3] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] px-8 pt-6 pb-7 flex flex-col justify-between gap-2 text-slate-900 overflow-hidden shrink-0"
+            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
-            <div className="space-y-2.5">
-              {/* Sub-header */}
-              <div className="flex items-start justify-between gap-4">
-                <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
-                <div className="text-right leading-snug">
-                  <div className="font-bold text-base text-slate-900 uppercase">
-                    {tpl.judulRapor}
-                  </div>
-                  <div className="text-xs font-bold text-sky-600 tabular-nums">
-                    Semester {report.semester} Tahun Akademik {report.tahunAkademik}
-                  </div>
-                  <div className="text-[11px] text-slate-700">
-                    Nama Santri: {student.nama} · Kelas: {student.kelas}
-                  </div>
+            {/* 1. Kop Header Tetap */}
+            <div className="px-8 pt-5 pb-2 shrink-0 flex items-start justify-between gap-4">
+              <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
+              <div className="text-right leading-snug min-w-0">
+                <div className="font-bold text-base text-slate-900 uppercase">
+                  {tpl.judulRapor}
+                </div>
+                <div className="text-xs font-bold text-sky-600 tabular-nums">
+                  Semester {report.semester} Tahun Akademik {report.tahunAkademik}
+                </div>
+                <div className="text-[11px] text-slate-700">
+                  Nama Santri: {student.nama} · Kelas: {student.kelas}
                 </div>
               </div>
+            </div>
 
+            {/* 2. Area Konten Utama */}
+            <div
+              className={`px-8 pb-2.5 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
+                isUltraDensePage4 ? 'gap-1.5' : isDensePage4 ? 'gap-2' : 'gap-2.5'
+              }`}
+            >
               {/* C. MATA PELAJARAN DINIYAH */}
-              <div>
+              <div className="shrink-0">
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   C. MATA PELAJARAN DINIYAH
                 </div>
-                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                <table
+                  className={`w-full border-collapse leading-snug bg-white ${
+                    isUltraDensePage4 ? 'text-[9.5px]' : isDensePage4 ? 'text-[10px]' : 'text-[10.5px]'
+                  }`}
+                >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[5%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[5%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         No
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[16%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[15%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Mata Pelajaran
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[19%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[19%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Kitab / Materi
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[7%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[7%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         KKM
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[8%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[8%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Nilai
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[45%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[46%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Deskripsi Capaian
                       </th>
                     </tr>
@@ -1386,38 +1497,76 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   <tbody>
                     {report.diniyah.map((d) => (
                       <tr key={d.no}>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {d.no}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 font-semibold">
+                        <td
+                          className={`border border-slate-300 px-2 font-semibold ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {d.mataPelajaran}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2">
+                        <td
+                          className={`border border-slate-300 px-2 ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {d.kitabMateri}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {d.kkm}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {d.nilai}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 text-slate-700">
+                        <td
+                          className={`border border-slate-300 px-2 text-slate-700 ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {d.deskripsi}
                         </td>
                       </tr>
                     ))}
                     <tr className="bg-emerald-50 font-bold">
-                      <td className="border border-slate-300 py-[4px] px-1.5" />
+                      <td
+                        className={`border border-slate-300 px-1.5 ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      />
                       <td
                         colSpan={3}
-                        className="border border-slate-300 py-[4px] px-2 text-center"
+                        className={`border border-slate-300 px-2 text-center ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
                       >
                         Rata-rata Nilai Diniyah
                       </td>
-                      <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         {diniyahAvg}
                       </td>
-                      <td className="border border-slate-300 py-[4px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Predikat: {diniyahPredikat}
                       </td>
                     </tr>
@@ -1426,35 +1575,67 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* D. SKILL DIGITAL */}
-              <div>
+              <div className="shrink-0">
                 <div
-                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1.5"
+                  className="inline-block text-slate-950 font-bold text-xs px-3.5 py-1 rounded-full mb-1"
                   style={{ backgroundColor: theme.sectionSky }}
                 >
                   D. SKILL DIGITAL
                 </div>
-                <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                <table
+                  className={`w-full border-collapse leading-snug bg-white ${
+                    isUltraDensePage4 ? 'text-[9.5px]' : isDensePage4 ? 'text-[10px]' : 'text-[10.5px]'
+                  }`}
+                >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[5%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[5%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         No
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-2 text-left w-[31%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[31%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Materi Skill
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[10%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[10%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         KKM
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[14%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[14%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Pengetahuan
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[14%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[14%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Keterampilan
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[14%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[14%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Nilai Akhir
                       </th>
-                      <th className="border border-slate-400 py-[4px] px-1.5 text-center w-[12%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[12%] ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         Predikat
                       </th>
                     </tr>
@@ -1462,41 +1643,83 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   <tbody>
                     {activeDigitalSkills.map((s) => (
                       <tr key={`${s.no}-${s.materiSkill}`}>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.no}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 font-semibold">
+                        <td
+                          className={`border border-slate-300 px-2 font-semibold ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.materiSkill}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.kkm}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.pengetahuan || '—'}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.keterampilan || '—'}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.nilaiAkhir || '—'}
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-1.5 text-center font-bold tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
+                            isDensePage4 ? 'py-[3px]' : 'py-1'
+                          }`}
+                        >
                           {s.nilaiAkhir ? s.predikat : '—'}
                         </td>
                       </tr>
                     ))}
                     <tr className="bg-emerald-50 font-bold">
-                      <td className="border border-slate-300 py-[4px] px-1.5" />
+                      <td
+                        className={`border border-slate-300 px-1.5 ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      />
                       <td
                         colSpan={4}
-                        className="border border-slate-300 py-[4px] px-2 text-center"
+                        className={`border border-slate-300 px-2 text-center ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
                       >
                         Rata-rata Skill Digital
                       </td>
-                      <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         {digitalAvg}
                       </td>
-                      <td className="border border-slate-300 py-[4px] px-1.5 text-center tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                        }`}
+                      >
                         {digitalPredikat}
                       </td>
                     </tr>
@@ -1505,47 +1728,47 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
 
               {/* E. KEHADIRAN & F. CATATAN WALI KELAS */}
-              <div className="grid grid-cols-12 gap-2.5">
+              <div className="shrink-0 grid grid-cols-12 gap-2.5">
                 <div className="col-span-4">
                   <div
-                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1.5"
+                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1"
                     style={{ backgroundColor: theme.sectionSky }}
                   >
                     E. KEHADIRAN
                   </div>
-                  <table className="w-full border-collapse text-[10.5px] leading-snug bg-white">
+                  <table className="w-full border-collapse text-[10px] leading-snug bg-white">
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[4px] px-2 text-left">
+                        <th className="border border-slate-400 py-[3.5px] px-2 text-left">
                           Keterangan
                         </th>
-                        <th className="border border-slate-400 py-[4px] px-2 text-center w-14">
+                        <th className="border border-slate-400 py-[3.5px] px-2 text-center w-14">
                           Hari
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td className="border border-slate-300 py-[4px] px-2 font-normal">
+                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal">
                           Sakit
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.sakit}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-slate-300 py-[4px] px-2 font-normal">
+                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal">
                           Izin
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.izin}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-slate-300 py-[4px] px-2 font-normal">
+                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal">
                           Alpa (tanpa keterangan)
                         </td>
-                        <td className="border border-slate-300 py-[4px] px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.alpa}
                         </td>
                       </tr>
@@ -1555,12 +1778,20 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
                 <div className="col-span-8">
                   <div
-                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1.5"
+                    className="inline-block text-slate-950 font-bold text-xs px-3 py-1 rounded-full mb-1"
                     style={{ backgroundColor: theme.sectionSky }}
                   >
                     F. CATATAN WALI KELAS
                   </div>
-                  <div className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-[10.5px] space-y-1 leading-snug">
+                  <div
+                    className={`bg-white border border-slate-300 rounded-lg ${
+                      isUltraDensePage4
+                        ? 'p-2 text-[9.5px] leading-tight space-y-0.5'
+                        : isDensePage4
+                          ? 'p-2.5 text-[10px] leading-snug space-y-0.5'
+                          : 'p-2.5 text-[10.5px] leading-snug space-y-1'
+                    }`}
+                  >
                     <div>
                       <span className="font-bold">Perkembangan:</span>{' '}
                       {report.catatanWali.perkembangan}
@@ -1576,154 +1807,164 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* Keputusan Semester + Pengesahan */}
-            <div className="shrink-0 space-y-2">
-              <div className="bg-white/80 border border-[#728C81] rounded-lg px-3 py-1.5 text-[10.5px] flex flex-wrap items-center gap-3">
-                <span className="font-bold">Keputusan semester:</span>
-                {[
-                  'Lanjut ke semester genap',
-                  'Lanjut dengan bimbingan',
-                  'Naik tingkat program',
-                ].map((opt) => (
-                  <span key={opt} className="inline-flex items-center gap-1">
-                    <span className="font-bold tabular-nums">
-                      ({report.keputusanSemester === opt ? '✓' : ' '})
+              {/* Keputusan Semester + Tempat/Tanggal + Pengesahan */}
+              <div className="mt-auto pt-1 shrink-0 space-y-1.5">
+                <div className="bg-white/80 border border-[#728C81] rounded-lg px-3 py-1.5 text-[10px] flex flex-wrap items-center gap-3">
+                  <span className="font-bold">Keputusan semester:</span>
+                  {[
+                    'Lanjut ke semester genap',
+                    'Lanjut dengan bimbingan',
+                    'Naik tingkat program',
+                  ].map((opt) => (
+                    <span key={opt} className="inline-flex items-center gap-1">
+                      <span className="font-bold tabular-nums">
+                        ({report.keputusanSemester === opt ? '✓' : ' '})
+                      </span>
+                      <span>{opt}</span>
                     </span>
-                    <span>{opt}</span>
-                  </span>
-                ))}
+                  ))}
+                </div>
+
+                <div className="text-right text-[10px] text-slate-800 font-semibold tabular-nums">
+                  {tpl.kotaTanggal}, {effectiveTanggalRapor}
+                </div>
+
+                {(() => {
+                  const ttdScalePct = Math.max(
+                    60,
+                    Math.min(140, Math.round(Number(tpl.ttdScalePct ?? 100)))
+                  );
+                  const ttdFactor = ttdScalePct / 100;
+                  const stempelScalePct = Math.max(
+                    70,
+                    Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
+                  );
+                  const stempelFactor = stempelScalePct / 100;
+                  const baseBox = isUltraDensePage4 ? 62 : 68;
+                  const ttdBoxHeightPx = Math.round(
+                    baseBox * Math.max(0.85, Math.min(1.15, ttdFactor))
+                  );
+                  const ttdImgHeightPx = Math.min(
+                    ttdBoxHeightPx - 4,
+                    Math.round(56 * ttdFactor)
+                  );
+                  const ttdImgMaxHeightPx = ttdBoxHeightPx;
+                  const stempelSizePx = Math.min(
+                    ttdBoxHeightPx + 6,
+                    Math.round(60 * stempelFactor)
+                  );
+                  const showStempelOnMudir =
+                    Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
+
+                  return (
+                    <table className="w-full border-collapse text-[10px] leading-tight bg-white text-center">
+                      <thead>
+                        <tr className="bg-slate-950 text-white">
+                          <th className="border border-slate-700 py-1 px-2 w-1/3">
+                            Kepala Unit MDA
+                          </th>
+                          <th className="border border-slate-700 py-1 px-2 w-1/3">
+                            Wali Kelas
+                          </th>
+                          <th className="border border-slate-700 py-1 px-2 w-1/3">
+                            Mudir / Kepala Pesantren
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
+                            <div
+                              className="flex items-center justify-center mb-1"
+                              style={{ height: `${ttdBoxHeightPx}px` }}
+                            >
+                              {period?.ttdKepalaUnitUrl && (
+                                <EnhancedSignatureImage
+                                  src={period.ttdKepalaUnitUrl}
+                                  alt="TTD Kepala Unit MDA"
+                                  mode="signature"
+                                  className="object-contain"
+                                  style={{
+                                    height: `${ttdImgHeightPx}px`,
+                                    maxHeight: `${ttdImgMaxHeightPx}px`,
+                                    maxWidth: '176px',
+                                    width: 'auto',
+                                  }}
+                                />
+                              )}
+                            </div>
+                            <div>({resolveKepalaUnitName(period?.kepalaUnitMda)})</div>
+                          </td>
+                          <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
+                            <div
+                              className="flex items-center justify-center mb-1"
+                              style={{ height: `${ttdBoxHeightPx}px` }}
+                            >
+                              {waliTeacher?.ttdUrl && (
+                                <EnhancedSignatureImage
+                                  src={waliTeacher.ttdUrl}
+                                  alt="TTD Wali Kelas"
+                                  mode="signature"
+                                  className="object-contain"
+                                  style={{
+                                    height: `${ttdImgHeightPx}px`,
+                                    maxHeight: `${ttdImgMaxHeightPx}px`,
+                                    maxWidth: '176px',
+                                    width: 'auto',
+                                  }}
+                                />
+                              )}
+                            </div>
+                            <div>({student.waliKelasNama})</div>
+                          </td>
+                          <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
+                            <div
+                              className="relative flex items-center justify-center mb-1"
+                              style={{ height: `${ttdBoxHeightPx}px` }}
+                            >
+                              {showStempelOnMudir && (
+                                <EnhancedSignatureImage
+                                  src={tpl.stempelUrl}
+                                  alt="Stempel Lembaga"
+                                  mode="stamp"
+                                  maxWidth={240}
+                                  className="absolute left-3 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20"
+                                  style={{
+                                    width: `${stempelSizePx}px`,
+                                    height: `${stempelSizePx}px`,
+                                  }}
+                                />
+                              )}
+                              {period?.ttdMudirUrl && (
+                                <EnhancedSignatureImage
+                                  src={period.ttdMudirUrl}
+                                  alt="TTD Mudir Pesantren"
+                                  mode="signature"
+                                  className="relative z-10 object-contain"
+                                  style={{
+                                    height: `${ttdImgHeightPx}px`,
+                                    maxHeight: `${ttdImgMaxHeightPx}px`,
+                                    maxWidth: '176px',
+                                    width: 'auto',
+                                  }}
+                                />
+                              )}
+                            </div>
+                            <div>
+                              ({resolveMudirName(period?.mudirPesantren)})
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  );
+                })()}
               </div>
-
-              <div className="text-right text-[10.5px] text-slate-800 font-semibold tabular-nums">
-                {tpl.kotaTanggal}, {effectiveTanggalRapor}
-              </div>
-
-              {(() => {
-                const ttdScalePct = Math.max(
-                  60,
-                  Math.min(140, Math.round(Number(tpl.ttdScalePct ?? 100)))
-                );
-                const ttdFactor = ttdScalePct / 100;
-                const stempelScalePct = Math.max(
-                  70,
-                  Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
-                );
-                const stempelFactor = stempelScalePct / 100;
-                const ttdBoxHeightPx = Math.round(
-                  74 * Math.max(0.85, Math.min(1.22, ttdFactor))
-                );
-                const ttdImgHeightPx = Math.round(59 * ttdFactor);
-                const ttdImgMaxHeightPx = Math.round(62 * ttdFactor);
-                const stempelSizePx = Math.round(64 * stempelFactor);
-                const showStempelOnMudir =
-                  Boolean(tpl.stempelUrl) && tpl.stempelOnMudir !== false;
-
-                return (
-                  <table className="w-full border-collapse text-[10.5px] leading-tight bg-white text-center">
-                    <thead>
-                      <tr className="bg-slate-950 text-white">
-                        <th className="border border-slate-700 py-1 px-2 w-1/3">
-                          Kepala Unit MDA
-                        </th>
-                        <th className="border border-slate-700 py-1 px-2 w-1/3">
-                          Wali Kelas
-                        </th>
-                        <th className="border border-slate-700 py-1 px-2 w-1/3">
-                          Mudir / Kepala Pesantren
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
-                          <div
-                            className="flex items-center justify-center mb-1"
-                            style={{ height: `${ttdBoxHeightPx}px` }}
-                          >
-                            {period?.ttdKepalaUnitUrl && (
-                              <EnhancedSignatureImage
-                                src={period.ttdKepalaUnitUrl}
-                                alt="TTD Kepala Unit MDA"
-                                mode="signature"
-                                className="object-contain"
-                                style={{
-                                  height: `${ttdImgHeightPx}px`,
-                                  maxHeight: `${ttdImgMaxHeightPx}px`,
-                                  maxWidth: '178px',
-                                  width: 'auto',
-                                }}
-                              />
-                            )}
-                          </div>
-                          <div>({resolveKepalaUnitName(period?.kepalaUnitMda)})</div>
-                        </td>
-                        <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
-                          <div
-                            className="flex items-center justify-center mb-1"
-                            style={{ height: `${ttdBoxHeightPx}px` }}
-                          >
-                            {waliTeacher?.ttdUrl && (
-                              <EnhancedSignatureImage
-                                src={waliTeacher.ttdUrl}
-                                alt="TTD Wali Kelas"
-                                mode="signature"
-                                className="object-contain"
-                                style={{
-                                  height: `${ttdImgHeightPx}px`,
-                                  maxHeight: `${ttdImgMaxHeightPx}px`,
-                                  maxWidth: '178px',
-                                  width: 'auto',
-                                }}
-                              />
-                            )}
-                          </div>
-                          <div>({student.waliKelasNama})</div>
-                        </td>
-                        <td className="border border-slate-300 py-1.5 px-2 align-bottom font-semibold">
-                          <div
-                            className="relative flex items-center justify-center mb-1"
-                            style={{ height: `${ttdBoxHeightPx}px` }}
-                          >
-                            {showStempelOnMudir && (
-                              <EnhancedSignatureImage
-                                src={tpl.stempelUrl}
-                                alt="Stempel Lembaga"
-                                mode="stamp"
-                                maxWidth={240}
-                                className="absolute left-3 top-1/2 -translate-y-1/2 object-contain pointer-events-none mix-blend-multiply opacity-90 z-20"
-                                style={{
-                                  width: `${stempelSizePx}px`,
-                                  height: `${stempelSizePx}px`,
-                                }}
-                              />
-                            )}
-                            {period?.ttdMudirUrl && (
-                              <EnhancedSignatureImage
-                                src={period.ttdMudirUrl}
-                                alt="TTD Mudir Pesantren"
-                                mode="signature"
-                                className="relative z-10 object-contain"
-                                style={{
-                                  height: `${ttdImgHeightPx}px`,
-                                  maxHeight: `${ttdImgMaxHeightPx}px`,
-                                  maxWidth: '178px',
-                                  width: 'auto',
-                                }}
-                              />
-                            )}
-                          </div>
-                          <div>
-                            ({resolveMudirName(period?.mudirPesantren)})
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                );
-              })()}
             </div>
+
+            {/* 3. Footer Gradasi MDA Tetap */}
+            <MdaFooter compact showMotto={false} />
           </section>
         </ScaledA4Page>
 
@@ -1733,141 +1974,145 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[4] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[297mm] flex flex-col text-slate-900 overflow-hidden shrink-0"
+            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
-            <div className="px-8 pt-5 pb-3 flex-1 min-h-0 flex flex-col justify-between gap-2.5 overflow-hidden">
-              {/* Top Group: Header + Judul Besar + 3 Slot Foto Berjajar */}
-              <div className="flex-1 min-h-0 flex flex-col gap-2.5">
-                {/* Header Page 5 */}
-                <div className="shrink-0 flex items-center justify-between gap-4 border-b border-slate-300/80 pb-2.5">
-                  <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
-                  <div className="text-right min-w-0 leading-snug">
-                    <div className="font-bold text-[17px] text-slate-900 uppercase tracking-tight">
-                      {tpl.labelCoverPortfolio}
-                    </div>
-                    <div className="text-[12px] font-bold text-sky-600 tabular-nums">
-                      Semester {report.semester} · Tahun Akademik {report.tahunAkademik}
-                    </div>
-                    <div className="text-[12px] text-slate-700 truncate">
-                      Nama Santri: <span className="font-bold">{student.nama}</span> ({student.kelas})
-                    </div>
+            {/* 1. Kop Header Tetap */}
+            <div className="px-8 pt-5 pb-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-4 border-b border-slate-300/80 pb-2.5">
+                <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
+                <div className="text-right min-w-0 leading-snug">
+                  <div className="font-bold text-[17px] text-slate-900 uppercase tracking-tight">
+                    {tpl.labelCoverPortfolio}
+                  </div>
+                  <div className="text-[12px] font-bold text-sky-600 tabular-nums">
+                    Semester {report.semester} · Tahun Akademik {report.tahunAkademik}
+                  </div>
+                  <div className="text-[12px] text-slate-700 truncate">
+                    Nama Santri: <span className="font-bold">{student.nama}</span> ({student.kelas})
                   </div>
                 </div>
+              </div>
+            </div>
 
-                {/* Judul Karya & Nama Pelajaran */}
-                <div className="shrink-0 flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <span
-                      className="inline-block text-slate-950 font-bold text-[10.5px] px-3 py-1 rounded-full tracking-wide uppercase"
-                      style={{ backgroundColor: theme.sectionSky }}
-                    >
-                      Dokumentasi Sidang Karya
-                    </span>
-                    <div className="font-bold text-[23px] text-slate-950 leading-[1.2] line-clamp-2">
-                      {sidangProject?.judul || 'Sidang Karya Akhir Semester'}
-                    </div>
-                    {sidangProject?.keteranganSingkat && (
-                      <div className="text-[13.5px] font-medium text-[#334155] leading-snug line-clamp-2">
-                        {sidangProject.keteranganSingkat}
-                      </div>
-                    )}
+            {/* 2. Area Konten Utama */}
+            <div className="px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-2.5 overflow-hidden">
+              {/* Judul Karya & Nama Pelajaran */}
+              <div className="shrink-0 flex items-start justify-between gap-4">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span
+                    className="inline-block text-slate-950 font-bold text-[10.5px] px-3 py-1 rounded-full tracking-wide uppercase"
+                    style={{ backgroundColor: theme.sectionSky }}
+                  >
+                    Dokumentasi Sidang Karya
+                  </span>
+                  <div className="font-bold text-[22px] text-slate-950 leading-[1.2] line-clamp-2">
+                    {sidangProject?.judul || 'Sidang Karya Akhir Semester'}
                   </div>
-                  <div className="shrink-0 pt-1">
-                    <span className="inline-block whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-bold">
-                      {sidangProject?.jenis || pdfKaryaSubject || 'Sidang Karya'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 1. 3 Kolom Foto Hasil Sidang Karya Berjajar */}
-                <div className="flex-1 min-h-0 flex items-center justify-center py-0.5">
-                  {sidangVisualItems.length > 0 ? (
-                    <div className="grid grid-cols-3 gap-3 w-full items-stretch">
-                      {[0, 1, 2].map((slotIdx) => {
-                        const media = sidangVisualItems[slotIdx];
-                        if (!media) {
-                          return (
-                            <div
-                              key={slotIdx}
-                              className="flex flex-col border border-emerald-300/80 border-dashed rounded-2xl overflow-hidden bg-white/85 min-w-0"
-                            >
-                              <div className="h-[240px] w-full p-4 flex flex-col items-center justify-center text-center gap-2">
-                                <span
-                                  className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide text-slate-900"
-                                  style={{ backgroundColor: theme.sectionSky }}
-                                >
-                                  Portofolio Lengkap
-                                </span>
-                                <p className="text-[11.5px] font-medium text-[#334155] leading-relaxed">
-                                  Karya selengkapnya tersedia di Portofolio Behance &amp; PDF Kumpulan Karya
-                                </p>
-                              </div>
-                              <div className="shrink-0 bg-slate-800 text-emerald-200 text-[12px] font-bold px-2.5 py-2 text-center truncate">
-                                Lihat Link di Bawah
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div
-                            key={slotIdx}
-                            className="flex flex-col border border-emerald-400/80 rounded-2xl overflow-hidden bg-white shadow-xs min-w-0"
-                          >
-                            <div className="h-[240px] w-full p-2 bg-white flex items-center justify-center overflow-hidden">
-                              {media.type === 'video' ? (
-                                <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white rounded-xl p-3 text-center">
-                                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#1DF27A]">
-                                    Video Karya {slotIdx + 1}
-                                  </span>
-                                  <p className="text-xs font-bold mt-1.5 line-clamp-2">
-                                    {media.caption || sidangProject?.judul}
-                                  </p>
-                                </div>
-                              ) : (
-                                <img
-                                  src={media.url}
-                                  alt={
-                                    media.caption ||
-                                    sidangProject?.judul ||
-                                    `Hasil Karya ${slotIdx + 1}`
-                                  }
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-contain rounded-lg"
-                                />
-                              )}
-                            </div>
-                            <div className="shrink-0 bg-[#0E2228] text-white text-[12px] font-bold px-2.5 py-2 text-center truncate">
-                              {media.caption || `Hasil Karya ${slotIdx + 1}`}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="w-full max-w-[560px] h-[256px] mx-auto flex flex-col border border-emerald-300 rounded-2xl overflow-hidden bg-white shadow-xs">
-                      <div className="flex-1 min-h-0 w-full overflow-hidden">
-                        <PortfolioArtwork
-                          preset={sidangProject?.mediaItems?.[0]?.presetArt || 'poster'}
-                          title={sidangProject?.judul || 'Dokumentasi Sidang Karya Santri'}
-                        />
-                      </div>
-                      <div className="shrink-0 bg-slate-900 text-slate-200 text-[11px] font-semibold px-4 py-2 text-center">
-                        Silakan unggah 1–3 foto hasil Sidang Karya di menu Student Portfolio
-                      </div>
+                  {sidangProject?.keteranganSingkat && (
+                    <div className="text-[13px] font-medium text-[#334155] leading-snug line-clamp-2">
+                      {sidangProject.keteranganSingkat}
                     </div>
                   )}
                 </div>
+                <div className="shrink-0 pt-1">
+                  <span className="inline-block whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-bold">
+                    {sidangProject?.jenis || pdfKaryaSubject || 'Sidang Karya'}
+                  </span>
+                </div>
+              </div>
+
+              {/* 1. 3 Kolom Foto Hasil Sidang Karya Berjajar */}
+              <div className="flex-1 min-h-0 flex items-center justify-center py-0.5">
+                {sidangVisualItems.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-3 w-full items-stretch">
+                    {[0, 1, 2].map((slotIdx) => {
+                      const media = sidangVisualItems[slotIdx];
+                      if (!media) {
+                        return (
+                          <div
+                            key={slotIdx}
+                            className="flex flex-col border border-emerald-300/80 border-dashed rounded-2xl overflow-hidden bg-white/85 min-w-0"
+                          >
+                            <div className="h-[228px] w-full p-4 flex flex-col items-center justify-center text-center gap-2">
+                              <span
+                                className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide text-slate-900"
+                                style={{ backgroundColor: theme.sectionSky }}
+                              >
+                                Portofolio Lengkap
+                              </span>
+                              <p className="text-[11.5px] font-medium text-[#334155] leading-relaxed">
+                                Karya selengkapnya tersedia di Portofolio Behance &amp; PDF Kumpulan Karya
+                              </p>
+                            </div>
+                            <div className="shrink-0 bg-slate-800 text-emerald-200 text-[12px] font-bold px-2.5 py-2 text-center truncate">
+                              Lihat Link di Bawah
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={slotIdx}
+                          className="flex flex-col border border-emerald-400/80 rounded-2xl overflow-hidden bg-white shadow-xs min-w-0"
+                        >
+                          <div className="h-[228px] w-full p-2 bg-white flex items-center justify-center overflow-hidden">
+                            {media.type === 'video' ? (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white rounded-xl p-3 text-center">
+                                <span className="text-[10px] font-bold uppercase tracking-widest text-[#1DF27A]">
+                                  Video Karya {slotIdx + 1}
+                                </span>
+                                <p className="text-xs font-bold mt-1.5 line-clamp-2">
+                                  {media.caption || sidangProject?.judul}
+                                </p>
+                              </div>
+                            ) : (
+                              <img
+                                src={media.url}
+                                alt={
+                                  media.caption ||
+                                  sidangProject?.judul ||
+                                  `Hasil Karya ${slotIdx + 1}`
+                                }
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-contain rounded-lg"
+                              />
+                            )}
+                          </div>
+                          <div className="shrink-0 bg-[#0E2228] text-white text-[12px] font-bold px-2.5 py-2 text-center truncate">
+                            {media.caption || `Hasil Karya ${slotIdx + 1}`}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="w-full max-w-[560px] h-[242px] mx-auto flex flex-col border border-emerald-300 rounded-2xl overflow-hidden bg-white shadow-xs">
+                    <div className="flex-1 min-h-0 w-full overflow-hidden">
+                      <PortfolioArtwork
+                        preset={sidangProject?.mediaItems?.[0]?.presetArt || 'poster'}
+                        title={sidangProject?.judul || 'Dokumentasi Sidang Karya Santri'}
+                      />
+                    </div>
+                    <div className="shrink-0 bg-slate-900 text-slate-200 text-[11px] font-semibold px-4 py-2 text-center">
+                      Silakan unggah 1–3 foto hasil Sidang Karya di menu Student Portfolio
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Bottom Group: Ringkasan Narasi Besar & Banner Link + QR Code */}
-              <div className="shrink-0 flex flex-col gap-2.5">
+              <div className="mt-auto shrink-0 flex flex-col gap-2.5">
                 {/* 2. Blok "Ringkasan Perkembangan Karya & Kompetensi" (Bahasa Orang Tua) */}
-                <div className="shrink-0 bg-white border border-emerald-300 rounded-2xl px-4 py-3 shadow-xs space-y-1.5">
+                <div
+                  className={`shrink-0 bg-white border border-emerald-300 rounded-2xl shadow-xs ${
+                    isDensePage5 ? 'px-3.5 py-2.5 space-y-1' : 'px-4 py-3 space-y-1.5'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2 border-b border-emerald-100 pb-1.5">
                     <div className="text-[12px] font-bold uppercase tracking-wide text-emerald-900">
                       Ringkasan Perkembangan Karya &amp; Kompetensi
@@ -1876,7 +2121,13 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                       {report.semester} {report.tahunAkademik}
                     </span>
                   </div>
-                  <div className="text-[13px] text-[#1E293B] leading-[1.5] whitespace-pre-line">
+                  <div
+                    className={`text-[#1E293B] whitespace-pre-line ${
+                      isDensePage5
+                        ? 'text-[12px] leading-[1.45]'
+                        : 'text-[13px] leading-[1.5]'
+                    }`}
+                  >
                     {effectivePortfolioSummary}
                   </div>
                 </div>
@@ -1886,6 +2137,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
             </div>
 
+            {/* 3. Footer Gradasi MDA Tetap */}
             <MdaFooter showMotto={false} />
           </section>
         </ScaledA4Page>
