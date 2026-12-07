@@ -2,11 +2,17 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
+  ClipboardCheck,
+  Coins,
   Download,
+  HeartHandshake,
+  Laptop,
   Loader2,
   Maximize2,
   Minimize2,
+  Presentation,
   Printer,
+  Video,
 } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
@@ -1004,7 +1010,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             <SoftCornerAccent />
 
             {/* 1. Kop Header Tetap */}
-            <div className="relative z-10 px-8 pt-6 pb-2.5 shrink-0 flex items-start justify-between gap-4">
+            <div className="relative z-10 px-8 pt-7 pb-3.5 shrink-0 flex items-start justify-between gap-4">
               <MdaLogo size="md" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-lg text-slate-900 uppercase">
@@ -1022,19 +1028,52 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
             </div>
 
-            {/* 2. Area Konten Utama */}
+            {/* 2. Area Konten Utama (Padat, Rapi, Tidak Berongga) */}
             <AdaptivePageBody
               depsKey={`p2-${student.id}-${report.semester}-${pesanWaliLen}`}
               renderContent={(tier) => {
                 const isCompactP2 = tier >= 1 || pesanWaliLen > 200;
+                const kpiCards = [
+                  {
+                    title: 'Character Building',
+                    val: String(report.kpiMda.characterBuildingCount),
+                    Icon: ClipboardCheck,
+                  },
+                  {
+                    title: 'Multimedia Project',
+                    val: String(report.kpiMda.multimediaProjectCount),
+                    Icon: Laptop,
+                  },
+                  {
+                    title: 'Client Project',
+                    val: String(report.kpiMda.clientProjectCount),
+                    Icon: HeartHandshake,
+                  },
+                  {
+                    title: 'MDA Mengajar',
+                    val: String(report.kpiMda.mdaMengajarCount),
+                    Icon: Presentation,
+                  },
+                  {
+                    title: 'Income',
+                    val: formatRupiah(report.kpiMda.incomeRp),
+                    Icon: Coins,
+                  },
+                  {
+                    title: 'Produksi Konten',
+                    val: String(report.kpiMda.produksiKontenCount),
+                    Icon: Video,
+                  },
+                ];
+
                 return {
                   className: isCompactP2
-                    ? 'px-8 pb-3 justify-between gap-2'
-                    : 'px-8 pb-4 justify-between gap-3',
+                    ? 'px-8 pb-3 justify-start gap-3'
+                    : 'px-8 pb-4 justify-start gap-5',
                   children: (
                     <>
                       {/* Banner Title */}
-                      <div className="shrink-0 bg-[#647D73] text-white text-center font-bold text-base py-2 rounded-lg">
+                      <div className="shrink-0 bg-[#647D73] text-white text-center font-bold text-base py-2.5 rounded-lg">
                         {(tpl.subjudulCompetence || 'Competence Report Of Muslim Digital Academy').replace(
                           /comptence/gi,
                           'Competence'
@@ -1042,15 +1081,25 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                       </div>
 
                       {/* Profile Card */}
-                      <div className="shrink-0 bg-white/85 border border-[#728C81] rounded-xl p-3.5 flex items-center gap-5">
+                      <div
+                        className={`shrink-0 bg-white/90 border border-[#728C81] rounded-xl flex items-center gap-5 ${
+                          isCompactP2 ? 'p-3.5' : 'p-4.5'
+                        }`}
+                      >
                         <StudentAvatar
                           name={student.nama}
                           fotoUrl={student.fotoUrl}
-                          className="w-24 h-28 text-2xl shrink-0"
+                          className={
+                            isCompactP2
+                              ? 'w-24 h-28 text-2xl shrink-0'
+                              : 'w-[110px] h-[134px] text-2xl shrink-0'
+                          }
                         />
-                        <div className="space-y-1 text-xs leading-snug min-w-0">
+                        <div className="space-y-1.5 text-[12.5px] leading-snug min-w-0">
                           <div className="font-bold text-slate-700 tabular-nums">{student.nisnMda}</div>
-                          <div className="font-bold text-xl text-slate-950 leading-tight">{student.nama}</div>
+                          <div className="font-bold text-[22px] text-slate-950 leading-tight">
+                            {student.nama}
+                          </div>
                           <div className="font-bold text-slate-900">{student.program}</div>
                           <div className="text-slate-700 tabular-nums">
                             Semester {report.semester} Tahun Akademik {report.tahunAkademik}
@@ -1073,7 +1122,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                           RINGKASAN CAPAIAN
                         </div>
 
-                        <div className="space-y-2">
+                        <div className={isCompactP2 ? 'space-y-2' : 'space-y-3'}>
                           {[
                             ['Penguasaan Multimedia', report.pilar.penguasaanMultimedia],
                             ['Diniyah dan Pembelajaran', report.pilar.diniyahPembelajaran],
@@ -1082,7 +1131,11 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                             ['Character Building', report.pilar.characterBuilding],
                           ].map(([label, pct]) => (
                             <div key={label as string} className="flex items-center gap-3">
-                              <div className="relative flex-1 h-[30px] bg-white rounded-full border border-emerald-200 overflow-hidden flex items-center">
+                              <div
+                                className={`relative flex-1 bg-white rounded-full border border-emerald-200 overflow-hidden flex items-center ${
+                                  isCompactP2 ? 'h-[31px]' : 'h-[38px]'
+                                }`}
+                              >
                                 <div
                                   className="h-full rounded-full"
                                   style={{
@@ -1090,12 +1143,14 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                                     backgroundColor: theme.barTrack,
                                   }}
                                 />
-                                <span className="absolute left-4 text-xs font-bold text-slate-900">
+                                <span className="absolute left-4 text-[13px] font-bold text-slate-900">
                                   {label}
                                 </span>
                               </div>
                               <div
-                                className="w-20 h-[30px] text-white rounded-full flex items-center justify-center text-xs font-bold tabular-nums shrink-0"
+                                className={`w-[88px] text-white rounded-full flex items-center justify-center text-[13px] font-bold tabular-nums shrink-0 ${
+                                  isCompactP2 ? 'h-[31px]' : 'h-[38px]'
+                                }`}
                                 style={{ backgroundColor: theme.darkPill }}
                               >
                                 {pct}%
@@ -1103,7 +1158,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                             </div>
                           ))}
                         </div>
-                        <div className="text-[10px] italic text-slate-600 mt-1.5">
+                        <div className="text-[10.5px] italic text-slate-600 mt-2">
                           Dasar Perhitungan : Kalkulasi penilaian direktarium selama satu semester.
                         </div>
                       </div>
@@ -1117,23 +1172,21 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                           RINGKASAN MDA SEMESTER INI
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2.5">
-                          {[
-                            ['Character Building', String(report.kpiMda.characterBuildingCount)],
-                            ['Multimedia Project', String(report.kpiMda.multimediaProjectCount)],
-                            ['Client Project', String(report.kpiMda.clientProjectCount)],
-                            ['MDA Mengajar', String(report.kpiMda.mdaMengajarCount)],
-                            ['Income', formatRupiah(report.kpiMda.incomeRp)],
-                            ['Produksi Konten', String(report.kpiMda.produksiKontenCount)],
-                          ].map(([title, val]) => (
+                        <div className="grid grid-cols-3 gap-3">
+                          {kpiCards.map(({ title, val, Icon }) => (
                             <div
                               key={title}
-                              className="bg-white border border-slate-200 rounded-xl p-2.5 flex flex-col justify-between gap-1.5"
+                              className={`bg-white border border-slate-200 rounded-xl flex flex-col justify-between shadow-2xs ${
+                                isCompactP2 ? 'p-2.5 gap-1.5' : 'p-4 gap-2.5'
+                              }`}
                             >
-                              <div className="text-xs font-semibold text-slate-800 text-center">
-                                {title}
+                              <div className="flex items-center justify-center gap-2 text-slate-900">
+                                <Icon className="w-4 h-4 shrink-0 text-slate-800" strokeWidth={2.2} />
+                                <span className="text-[12.5px] font-bold leading-tight text-center">
+                                  {title}
+                                </span>
                               </div>
-                              <div className="bg-[#1DF27A] text-slate-950 font-bold text-xs py-1 px-2 rounded-full text-center tabular-nums">
+                              <div className="bg-[#1DF27A] text-slate-950 font-bold text-[13px] py-1.5 px-2.5 rounded-full text-center tabular-nums">
                                 {val}
                               </div>
                             </div>
@@ -1143,8 +1196,8 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
                       {/* Pesan Wali Kelas */}
                       <div
-                        className={`shrink-0 bg-white/75 border border-emerald-200 rounded-xl text-center text-slate-800 leading-snug ${
-                          isCompactP2 ? 'px-3.5 py-2 text-[11px]' : 'px-4 py-3 text-xs'
+                        className={`shrink-0 bg-white/85 border border-emerald-200 rounded-xl text-center text-slate-800 leading-relaxed ${
+                          isCompactP2 ? 'px-4 py-2.5 text-[11px]' : 'px-5 py-4 text-[12px]'
                         }`}
                       >
                         <span className="font-bold">Pesan wali kelas:</span>{' '}
@@ -1176,7 +1229,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             <SoftCornerAccent />
 
             {/* 1. Kop Header Tetap */}
-            <div className="relative z-10 px-8 pt-6 pb-3 shrink-0 flex items-start justify-between gap-4">
+            <div className="relative z-10 px-8 pt-5 pb-2.5 shrink-0 flex items-start justify-between gap-4">
               <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-base text-slate-900 uppercase">
@@ -1191,42 +1244,42 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
             </div>
 
-            {/* 2. Area Konten Utama (Sesuai tata letak rapi & lega PDF referensi, tanpa footer bawah) */}
+            {/* 2. Area Konten Utama + Footer Gradasi MDA di Bawah */}
             <AdaptivePageBody
               depsKey={`p3-${student.id}-${report.semester}-${sikapTotalChars}-${cbTotalChars}-${tahfidzDescLen}`}
               renderContent={(tier) => {
                 const padP3 =
                   tier === 0
-                    ? 'py-[6.5px]'
+                    ? 'py-[5.5px]'
                     : tier === 1
-                      ? 'py-[5px]'
-                      : tier === 2
-                        ? 'py-[3.5px]'
-                        : 'py-[2.5px]';
-                const padKeterangan =
-                  tier === 0
-                    ? 'py-[6px]'
-                    : tier === 1
-                      ? 'py-[4.5px]'
+                      ? 'py-[4px]'
                       : tier === 2
                         ? 'py-[3px]'
-                        : 'py-[2.5px]';
+                        : 'py-[2px]';
+                const padKeterangan =
+                  tier === 0
+                    ? 'py-[4.5px]'
+                    : tier === 1
+                      ? 'py-[3.5px]'
+                      : tier === 2
+                        ? 'py-[2.5px]'
+                        : 'py-[2px]';
                 const fontP3 =
                   tier === 0
-                    ? 'text-[10.5px] leading-[1.35]'
+                    ? 'text-[10px] leading-[1.32]'
                     : tier === 1
-                      ? 'text-[10px] leading-snug'
+                      ? 'text-[9.5px] leading-snug'
                       : tier === 2
-                        ? 'text-[9.5px] leading-snug'
+                        ? 'text-[9.5px] leading-tight'
                         : 'text-[9px] leading-tight';
                 const bodyClass =
                   tier === 0
-                    ? 'px-8 pb-7 justify-between gap-3.5'
+                    ? 'px-8 pb-3 justify-between gap-2.5'
                     : tier === 1
-                      ? 'px-8 pb-6 justify-between gap-2.5'
+                      ? 'px-8 pb-2.5 justify-between gap-2'
                       : tier === 2
-                        ? 'px-8 pb-5 justify-between gap-2'
-                        : 'px-8 pb-4 justify-start gap-1.5';
+                        ? 'px-8 pb-2 justify-between gap-1.5'
+                        : 'px-8 pb-2 justify-start gap-1';
 
                 return {
                   className: bodyClass,
@@ -1521,6 +1574,12 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 };
               }}
             />
+
+            {/* 3. Footer Gradasi MDA Tetap */}
+            <MdaFooter
+              compact={sikapTotalChars > 460 || cbTotalChars > 240 || tahfidzDescLen > 160}
+              showMotto={false}
+            />
           </section>
         </ScaledA4Page>
 
@@ -1539,7 +1598,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             <SoftCornerAccent />
 
             {/* 1. Kop Header Tetap */}
-            <div className="relative z-10 px-8 pt-6 pb-3 shrink-0 flex items-start justify-between gap-4">
+            <div className="relative z-10 px-8 pt-5 pb-2.5 shrink-0 flex items-start justify-between gap-4">
               <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-base text-slate-900 uppercase">
@@ -1554,7 +1613,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
               </div>
             </div>
 
-            {/* 2. Area Konten Utama (Sesuai tata letak rapi & lega PDF referensi, tanpa footer bawah) */}
+            {/* 2. Area Konten Utama + Footer Gradasi MDA di Bawah */}
             {(() => {
               const ttdScalePct = Math.max(
                 60,
@@ -1576,50 +1635,50 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   renderContent={(tier) => {
                     const padP4 =
                       tier === 0
-                        ? 'py-[6.5px]'
+                        ? 'py-[5.5px]'
+                        : tier === 1
+                          ? 'py-[4px]'
+                          : tier === 2
+                            ? 'py-[3px]'
+                            : 'py-[2px]';
+                    const fontP4 =
+                      tier === 0
+                        ? 'text-[10px] leading-[1.32]'
+                        : tier === 1
+                          ? 'text-[9.5px] leading-snug'
+                          : tier === 2
+                            ? 'text-[9.5px] leading-tight'
+                            : 'text-[9px] leading-tight';
+                    const padAttendance =
+                      tier === 0
+                        ? 'py-[7px]'
                         : tier === 1
                           ? 'py-[5px]'
                           : tier === 2
                             ? 'py-[3.5px]'
-                            : 'py-[2px]';
-                    const fontP4 =
-                      tier === 0
-                        ? 'text-[10.5px] leading-[1.35]'
-                        : tier === 1
-                          ? 'text-[10px] leading-snug'
-                          : tier === 2
-                            ? 'text-[9.5px] leading-snug'
-                            : 'text-[9px] leading-tight';
-                    const padAttendance =
-                      tier === 0
-                        ? 'py-[8.5px]'
-                        : tier === 1
-                          ? 'py-[6px]'
-                          : tier === 2
-                            ? 'py-[4px]'
                             : 'py-[2.5px]';
                     const baseBox =
-                      tier === 0 ? 86 : tier === 1 ? 74 : tier === 2 ? 64 : 56;
+                      tier === 0 ? 76 : tier === 1 ? 68 : tier === 2 ? 60 : 54;
                     const ttdBoxHeightPx = Math.round(
                       baseBox * Math.max(0.85, Math.min(1.15, ttdFactor))
                     );
                     const ttdImgHeightPx = Math.min(
                       ttdBoxHeightPx - 4,
-                      Math.round(60 * ttdFactor)
+                      Math.round(58 * ttdFactor)
                     );
                     const ttdImgMaxHeightPx = ttdBoxHeightPx;
                     const stempelSizePx = Math.min(
                       ttdBoxHeightPx + 6,
-                      Math.round(62 * stempelFactor)
+                      Math.round(60 * stempelFactor)
                     );
                     const bodyClass =
                       tier === 0
-                        ? 'px-8 pb-7 justify-between gap-3.5'
+                        ? 'px-8 pb-3 justify-between gap-2.5'
                         : tier === 1
-                          ? 'px-8 pb-6 justify-between gap-2.5'
+                          ? 'px-8 pb-2.5 justify-between gap-2'
                           : tier === 2
-                            ? 'px-8 pb-5 justify-between gap-2'
-                            : 'px-8 pb-4 justify-start gap-1.5';
+                            ? 'px-8 pb-2 justify-between gap-1.5'
+                            : 'px-8 pb-2 justify-start gap-1';
 
                     return {
                       className: bodyClass,
@@ -1996,6 +2055,12 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 />
               );
             })()}
+
+            {/* 3. Footer Gradasi MDA Tetap */}
+            <MdaFooter
+              compact={diniyahDescChars > 320 || catatanWaliTotalChars > 320}
+              showMotto={false}
+            />
           </section>
         </ScaledA4Page>
 
