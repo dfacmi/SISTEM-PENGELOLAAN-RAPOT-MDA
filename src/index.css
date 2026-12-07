@@ -134,12 +134,18 @@
     margin: 0;
   }
 
-  html, body {
+  html,
+  body,
+  #root {
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
     max-width: none !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
+    display: block !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -158,13 +164,27 @@
     overflow: visible !important;
   }
 
+  .rapor-print-stack {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  .rapor-print-stack > * {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
   .rapor-page-sheet {
     display: block !important;
+    position: relative !important;
     width: 210mm !important;
-    height: 296.5mm !important;
+    height: 296mm !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
+    box-sizing: border-box !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
     page-break-after: always !important;
@@ -179,7 +199,7 @@
   .a4-scale-outer,
   .a4-scale-inner {
     width: 210mm !important;
-    height: 296.5mm !important;
+    height: auto !important;
     transform: none !important;
     overflow: hidden !important;
     box-shadow: none !important;
@@ -187,13 +207,36 @@
     margin: 0 !important;
   }
 
-  .rapor-a4-page {
+  .rapor-page-sheet .a4-scale-outer,
+  .rapor-page-sheet .a4-scale-inner,
+  .rapor-page-sheet .report-page {
     width: 210mm !important;
-    min-height: 296.5mm !important;
-    height: 296.5mm !important;
+    min-height: 296mm !important;
+    height: 296mm !important;
+    max-height: 296mm !important;
     box-sizing: border-box !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    position: relative !important;
+  }
+
+  .rapor-page-sheet .report-page {
     display: flex !important;
     flex-direction: column !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  /* Standalone .rapor-a4-page (Exam Cards & LPJ Magang) */
+  .rapor-a4-page:not(.report-page) {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    height: 297mm !important;
+    box-sizing: border-box !important;
     margin: 0 !important;
     box-shadow: none !important;
     border-radius: 0 !important;
@@ -204,12 +247,7 @@
     break-after: page;
   }
 
-  .rapor-page-sheet .rapor-a4-page {
-    page-break-after: auto !important;
-    break-after: auto !important;
-  }
-
-  .rapor-a4-page:last-child {
+  .rapor-a4-page:not(.report-page):last-child {
     page-break-after: auto;
     break-after: auto;
   }

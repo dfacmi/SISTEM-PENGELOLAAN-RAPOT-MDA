@@ -32,7 +32,7 @@ import { MdaLogo, PortfolioArtwork, StudentAvatar } from './MdaLogo';
 import { TahfidzJuzDonutChart } from './TahfidzJuzDonutChart';
 
 const A4_WIDTH_PX = 794;
-const A4_HEIGHT_PX = 1121;
+const A4_HEIGHT_PX = 1119;
 const TRANSPARENT_PIXEL =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -369,7 +369,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
       const imgX = 0;
       const imgY = 0;
       const imgWidth = 210;
-      const imgHeight = 296.5;
+      const imgHeight = 296;
 
       for (let i = 0; i < pages.length; i++) {
         setExportProgress(`Membuat PDF (${i + 1}/${pages.length})...`);
@@ -383,8 +383,17 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
           rects: Array<{ x: number; y: number; w: number; h: number }>;
         }
         const pageLinks: MeasuredPdfLink[] = [];
+        const outerContainer = pageEl.closest('.a4-scale-outer') as HTMLElement | null;
         const scaleContainer = pageEl.closest('.a4-scale-inner') as HTMLElement | null;
+        const prevOuterWidth = outerContainer ? outerContainer.style.width : '';
+        const prevOuterHeight = outerContainer ? outerContainer.style.height : '';
+        const prevOuterOverflow = outerContainer ? outerContainer.style.overflow : '';
         const prevTransform = scaleContainer ? scaleContainer.style.transform : '';
+        if (outerContainer) {
+          outerContainer.style.width = `${A4_WIDTH_PX}px`;
+          outerContainer.style.height = `${A4_HEIGHT_PX}px`;
+          outerContainer.style.overflow = 'visible';
+        }
         if (scaleContainer) {
           scaleContainer.style.transform = 'none';
           void pageEl.offsetWidth;
@@ -448,6 +457,8 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             style: {
               transform: 'none',
               margin: '0',
+              left: '0',
+              top: '0',
               width: `${A4_WIDTH_PX}px`,
               height: `${A4_HEIGHT_PX}px`,
             },
@@ -455,6 +466,11 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
         } finally {
           if (scaleContainer) {
             scaleContainer.style.transform = prevTransform;
+          }
+          if (outerContainer) {
+            outerContainer.style.width = prevOuterWidth;
+            outerContainer.style.height = prevOuterHeight;
+            outerContainer.style.overflow = prevOuterOverflow;
           }
           restoreExternalImages();
         }
@@ -520,6 +536,8 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
   const tahfidzDescLen = (report.tahfidz.deskripsi || '').trim().length;
   const isDensePage3 =
     sikapTotalChars > 460 || cbTotalChars > 240 || tahfidzDescLen > 160;
+  const isUltraDensePage3 =
+    sikapTotalChars > 620 || cbTotalChars > 320 || tahfidzDescLen > 230;
 
   const diniyahDescChars = report.diniyah.reduce(
     (sum, item) => sum + (item.deskripsi?.length || 0) + (item.kitabMateri?.length || 0),
@@ -535,12 +553,22 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
     report.diniyah.length > 5 ||
     activeDigitalSkills.length > 5;
   const isUltraDensePage4 =
-    diniyahDescChars > 440 ||
-    catatanWaliTotalChars > 430 ||
+    diniyahDescChars > 420 ||
+    catatanWaliTotalChars > 420 ||
     report.diniyah.length > 6 ||
     activeDigitalSkills.length > 6;
+  const isExtremePage4 =
+    diniyahDescChars > 560 || catatanWaliTotalChars > 600;
 
   const isDensePage5 = effectivePortfolioSummary.length > 340;
+
+  const SoftCornerAccent = () => (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-24 -right-20 w-[250px] h-[250px] rounded-full opacity-45 z-0"
+      style={{ backgroundColor: theme.barTrack }}
+    />
+  );
 
   const MdaFooter = ({
     showMotto = true,
@@ -550,7 +578,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
     compact?: boolean;
   }) => (
     <div
-      className={`mt-auto shrink-0 px-8 flex items-center justify-between gap-4 text-slate-950 ${
+      className={`mt-auto relative z-10 shrink-0 px-8 flex items-center justify-between gap-4 text-slate-950 ${
         compact ? 'py-2 text-[9.5px]' : 'py-2.5 text-[10px]'
       }`}
       style={{
@@ -764,9 +792,9 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
         )}
       </div>
 
-      {/* A4 Pages Stack (5 default, max 6 if overflow PDF gallery works exist) */}
+      {/* A4 Pages Stack (5 pages locked to 1 sheet = 210mm x 296mm) */}
       <div
-        className={`w-full px-3 sm:px-0 space-y-5 sm:space-y-8 print:space-y-0 print:px-0 print:overflow-visible ${
+        className={`rapor-print-stack w-full px-3 sm:px-0 space-y-5 sm:space-y-8 print:space-y-0 print:px-0 print:overflow-visible ${
           zoomMode === 'fit' ? 'overflow-x-hidden' : 'overflow-x-auto'
         }`}
       >
@@ -776,7 +804,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[0] = el;
             }}
-            className="rapor-a4-page rapor-document-arial relative w-[210mm] h-[296.5mm] box-border overflow-hidden flex flex-col text-white shrink-0"
+            className="report-page rapor-a4-page rapor-document-arial relative w-[210mm] h-[296mm] box-border overflow-hidden flex flex-col text-white shrink-0"
             style={{
               background: theme.bannerGradient,
               fontFamily: 'Arial, Helvetica, sans-serif',
@@ -920,14 +948,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[1] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
+            className="report-page rapor-a4-page rapor-document-arial relative w-[210mm] h-[296mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
+            <SoftCornerAccent />
+
             {/* 1. Kop Header Tetap */}
-            <div className="px-8 pt-6 pb-2.5 shrink-0 flex items-start justify-between gap-4">
+            <div className="relative z-10 px-8 pt-6 pb-2.5 shrink-0 flex items-start justify-between gap-4">
               <MdaLogo size="md" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-lg text-slate-900 uppercase">
@@ -946,7 +976,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             </div>
 
             {/* 2. Area Konten Utama */}
-            <div className="px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-3 overflow-hidden">
+            <div className="relative z-10 px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-3 overflow-hidden">
               {/* Banner Title */}
               <div className="shrink-0 bg-[#647D73] text-white text-center font-bold text-base py-2 rounded-lg">
                 {tpl.subjudulCompetence}
@@ -1074,14 +1104,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[2] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
+            className="report-page rapor-a4-page rapor-document-arial relative w-[210mm] h-[296mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
+            <SoftCornerAccent />
+
             {/* 1. Kop Header Tetap */}
-            <div className="px-8 pt-5 pb-2 shrink-0 flex items-start justify-between gap-4">
+            <div className="relative z-10 px-8 pt-5 pb-2 shrink-0 flex items-start justify-between gap-4">
               <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-base text-slate-900 uppercase">
@@ -1098,8 +1130,8 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
             {/* 2. Area Konten Utama (Rapat & Seragam tanpa celah kosong di tengah) */}
             <div
-              className={`px-8 pb-2.5 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
-                isDensePage3 ? 'gap-2' : 'gap-2.5'
+              className={`relative z-10 px-8 pb-2.5 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
+                isUltraDensePage3 ? 'gap-1.5' : isDensePage3 ? 'gap-2' : 'gap-2.5'
               }`}
             >
               {/* A. SIKAP DAN KARAKTER */}
@@ -1117,33 +1149,61 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 </div>
 
                 <table
-                  className={`w-full border-collapse leading-snug bg-white ${
-                    isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                  className={`w-full border-collapse bg-white ${
+                    isUltraDensePage3
+                      ? 'text-[9.5px] leading-tight'
+                      : isDensePage3
+                        ? 'text-[10px] leading-snug'
+                        : 'text-[10.5px] leading-snug'
                   }`}
                 >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[29%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[29%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Aspek
                       </th>
-                      <th className="border border-slate-400 py-[3.5px] px-1.5 text-center w-[9%]">
+                      <th
+                        className={`border border-slate-400 px-1.5 text-center w-[9%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Predikat
                       </th>
-                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[62%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[62%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Deskripsi Singkat
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {report.sikap.map((s) => (
-                      <tr key={s.aspek}>
-                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal text-slate-900">
+                      <tr key={s.aspek} className="even:bg-[#F4FBF8]">
+                        <td
+                          className={`border border-slate-300 px-2 font-normal text-slate-900 ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           {s.aspek}
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-1.5 text-center font-bold tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           {s.predikat}
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-2 text-slate-700">
+                        <td
+                          className={`border border-slate-300 px-2 text-slate-700 ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           {s.deskripsi}
                         </td>
                       </tr>
@@ -1162,22 +1222,42 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 </div>
 
                 <table
-                  className={`w-full border-collapse leading-snug bg-white ${
-                    isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                  className={`w-full border-collapse bg-white ${
+                    isUltraDensePage3
+                      ? 'text-[9.5px] leading-tight'
+                      : isDensePage3
+                        ? 'text-[10px] leading-snug'
+                        : 'text-[10.5px] leading-snug'
                   }`}
                 >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
-                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[21%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[21%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Kegiatan
                       </th>
-                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[29%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[29%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Keterangan
                       </th>
-                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[21%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[21%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Kegiatan
                       </th>
-                      <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[29%]">
+                      <th
+                        className={`border border-slate-400 px-2 text-left w-[29%] ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Keterangan
                       </th>
                     </tr>
@@ -1187,17 +1267,33 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                       const left = report.characterPrograms[rowIdx];
                       const right = report.characterPrograms[rowIdx + 4];
                       return (
-                        <tr key={rowIdx}>
-                          <td className="border border-slate-300 py-[3.5px] px-2 font-bold text-slate-950">
+                        <tr key={rowIdx} className="even:bg-[#F4FBF8]">
+                          <td
+                            className={`border border-slate-300 px-2 font-bold text-slate-950 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {left?.kegiatan || ''}
                           </td>
-                          <td className="border border-slate-300 py-[3.5px] px-2 text-slate-800">
+                          <td
+                            className={`border border-slate-300 px-2 text-slate-800 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {left?.keterangan || ''}
                           </td>
-                          <td className="border border-slate-300 py-[3.5px] px-2 font-bold text-slate-950">
+                          <td
+                            className={`border border-slate-300 px-2 font-bold text-slate-950 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {right?.kegiatan || ''}
                           </td>
-                          <td className="border border-slate-300 py-[3.5px] px-2 text-slate-800">
+                          <td
+                            className={`border border-slate-300 px-2 text-slate-800 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {right?.keterangan || ''}
                           </td>
                         </tr>
@@ -1218,16 +1314,28 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <table
-                    className={`w-full border-collapse leading-snug bg-white ${
-                      isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                    className={`w-full border-collapse bg-white ${
+                      isUltraDensePage3
+                        ? 'text-[9.5px] leading-tight'
+                        : isDensePage3
+                          ? 'text-[10px] leading-snug'
+                          : 'text-[10.5px] leading-snug'
                     }`}
                   >
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[3.5px] px-2 text-left w-[56%]">
+                        <th
+                          className={`border border-slate-400 px-2 text-left w-[56%] ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           Capaian Hafalan
                         </th>
-                        <th className="border border-slate-400 py-[3.5px] px-2 text-center w-[44%]">
+                        <th
+                          className={`border border-slate-400 px-2 text-center w-[44%] ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           Isian
                         </th>
                       </tr>
@@ -1240,11 +1348,19 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         ['Total Setoran Ziyadah', report.tahfidz.totalSetoranZiyadah],
                         ['Total Murojaah', report.tahfidz.totalMurojaah],
                       ].map(([lbl, val]) => (
-                        <tr key={lbl}>
-                          <td className="border border-slate-300 py-[3.5px] px-2 font-normal text-slate-800">
+                        <tr key={lbl} className="even:bg-[#F4FBF8]">
+                          <td
+                            className={`border border-slate-300 px-2 font-normal text-slate-800 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {lbl}
                           </td>
-                          <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold text-slate-950 tabular-nums">
+                          <td
+                            className={`border border-slate-300 px-2 text-center font-bold text-slate-950 tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {val || '—'}
                           </td>
                         </tr>
@@ -1253,19 +1369,35 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </table>
 
                   <table
-                    className={`w-full border-collapse leading-snug bg-white ${
-                      isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                    className={`w-full border-collapse bg-white ${
+                      isUltraDensePage3
+                        ? 'text-[9.5px] leading-tight'
+                        : isDensePage3
+                          ? 'text-[10px] leading-snug'
+                          : 'text-[10.5px] leading-snug'
                     }`}
                   >
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[3.5px] px-2 text-left">
+                        <th
+                          className={`border border-slate-400 px-2 text-left ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           Aspek Penilaian
                         </th>
-                        <th className="border border-slate-400 py-[3.5px] px-1.5 text-center w-[18%]">
+                        <th
+                          className={`border border-slate-400 px-1.5 text-center w-[18%] ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           Nilai
                         </th>
-                        <th className="border border-slate-400 py-[3.5px] px-1.5 text-center w-[22%]">
+                        <th
+                          className={`border border-slate-400 px-1.5 text-center w-[22%] ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           Predikat
                         </th>
                       </tr>
@@ -1277,26 +1409,50 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                         ['Makhraj dan fashahah', report.tahfidz.makhrajFashahah],
                         ['Ketepatan ayat', report.tahfidz.ketepatanAyat],
                       ].map(([lbl, val]) => (
-                        <tr key={lbl as string}>
-                          <td className="border border-slate-300 py-[3.5px] px-2 font-normal text-slate-800">
+                        <tr key={lbl as string} className="even:bg-[#F4FBF8]">
+                          <td
+                            className={`border border-slate-300 px-2 font-normal text-slate-800 ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {lbl}
                           </td>
-                          <td className="border border-slate-300 py-[3.5px] px-1.5 text-center font-bold tabular-nums">
+                          <td
+                            className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {val}
                           </td>
-                          <td className="border border-slate-300 py-[3.5px] px-1.5 text-center font-bold tabular-nums">
+                          <td
+                            className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
+                              isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                            }`}
+                          >
                             {hitungPredikatByKkm(Number(val), kkmTahfidz)}
                           </td>
                         </tr>
                       ))}
                       <tr className="bg-emerald-50 font-bold">
-                        <td className="border border-slate-300 py-[3.5px] px-2">
+                        <td
+                          className={`border border-slate-300 px-2 ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           Nilai akhir tahfidz
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           {report.tahfidz.nilaiAkhir}
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-1.5 text-center tabular-nums">
+                        <td
+                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
+                            isUltraDensePage3 ? 'py-[2.5px]' : isDensePage3 ? 'py-[3px]' : 'py-[3.5px]'
+                          }`}
+                        >
                           {report.tahfidz.predikat}
                         </td>
                       </tr>
@@ -1304,10 +1460,18 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </table>
                 </div>
 
-                <div className="mt-1.5 bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center justify-between gap-3">
+                <div
+                  className={`mt-1.5 bg-white border border-slate-300 rounded-lg px-3 flex items-center justify-between gap-3 ${
+                    isUltraDensePage3 || isDensePage3 ? 'py-1.5' : 'py-2'
+                  }`}
+                >
                   <div
-                    className={`flex-1 min-w-0 leading-snug ${
-                      isDensePage3 ? 'text-[10px]' : 'text-[10.5px]'
+                    className={`flex-1 min-w-0 ${
+                      isUltraDensePage3
+                        ? 'text-[9.5px] leading-tight'
+                        : isDensePage3
+                          ? 'text-[10px] leading-snug'
+                          : 'text-[10.5px] leading-snug'
                     }`}
                   >
                     <span className="font-bold text-slate-950">Deskripsi capaian tahfidz:</span>{' '}
@@ -1331,59 +1495,161 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                 >
                   KETERANGAN PENILAIAN
                 </div>
-                <table className="w-full border-collapse text-[10px] leading-snug bg-white text-center">
+                <table
+                  className={`w-full border-collapse leading-snug bg-white text-center ${
+                    isUltraDensePage3 ? 'text-[9.5px]' : 'text-[10px]'
+                  }`}
+                >
                   <thead>
                     <tr className="bg-slate-950 text-white">
-                      <th className="border border-slate-700 py-[3.5px] px-2 text-left">Predikat</th>
-                      <th className="border border-slate-700 py-[3.5px] px-2">A</th>
-                      <th className="border border-slate-700 py-[3.5px] px-2">B</th>
-                      <th className="border border-slate-700 py-[3.5px] px-2">C</th>
-                      <th className="border border-slate-700 py-[3.5px] px-2">D</th>
+                      <th
+                        className={`border border-slate-700 px-2 text-left ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        Predikat
+                      </th>
+                      <th
+                        className={`border border-slate-700 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        A
+                      </th>
+                      <th
+                        className={`border border-slate-700 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        B
+                      </th>
+                      <th
+                        className={`border border-slate-700 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        C
+                      </th>
+                      <th
+                        className={`border border-slate-700 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        D
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
+                    <tr className="even:bg-[#F4FBF8]">
+                      <td
+                        className={`border border-slate-300 px-2 text-left font-semibold ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Tahfidz &amp; Digital (KKM {boundsDigital.kkm})
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         {boundsDigital.minA}–100
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         {boundsDigital.minB}–{boundsDigital.minA - 1}
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         {boundsDigital.minC}–{boundsDigital.minB - 1}
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         &lt; {boundsDigital.minC}
                       </td>
                     </tr>
-                    <tr>
-                      <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
+                    <tr className="even:bg-[#F4FBF8]">
+                      <td
+                        className={`border border-slate-300 px-2 text-left font-semibold ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Diniyah (KKM {boundsDiniyah.kkm})
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         {boundsDiniyah.minA}–100
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         {boundsDiniyah.minB}–{boundsDiniyah.minA - 1}
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         {boundsDiniyah.minC}–{boundsDiniyah.minB - 1}
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2 tabular-nums">
+                      <td
+                        className={`border border-slate-300 px-2 tabular-nums ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         &lt; {boundsDiniyah.minC}
                       </td>
                     </tr>
-                    <tr>
-                      <td className="border border-slate-300 py-[3.5px] px-2 text-left font-semibold">
+                    <tr className="even:bg-[#F4FBF8]">
+                      <td
+                        className={`border border-slate-300 px-2 text-left font-semibold ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
                         Kategori
                       </td>
-                      <td className="border border-slate-300 py-[3.5px] px-2">Sangat Baik</td>
-                      <td className="border border-slate-300 py-[3.5px] px-2">Baik</td>
-                      <td className="border border-slate-300 py-[3.5px] px-2">Cukup</td>
-                      <td className="border border-slate-300 py-[3.5px] px-2">Perlu Bimbingan</td>
+                      <td
+                        className={`border border-slate-300 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        Sangat Baik
+                      </td>
+                      <td
+                        className={`border border-slate-300 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        Baik
+                      </td>
+                      <td
+                        className={`border border-slate-300 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        Cukup
+                      </td>
+                      <td
+                        className={`border border-slate-300 px-2 ${
+                          isUltraDensePage3 ? 'py-[2.5px]' : 'py-[3.5px]'
+                        }`}
+                      >
+                        Perlu Bimbingan
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -1407,14 +1673,20 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[3] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
+            className="report-page rapor-a4-page rapor-document-arial relative w-[210mm] h-[296mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
+            <SoftCornerAccent />
+
             {/* 1. Kop Header Tetap */}
-            <div className="px-8 pt-5 pb-2 shrink-0 flex items-start justify-between gap-4">
+            <div
+              className={`relative z-10 px-8 shrink-0 flex items-start justify-between gap-4 ${
+                isExtremePage4 ? 'pt-4 pb-1.5' : 'pt-5 pb-2'
+              }`}
+            >
               <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
               <div className="text-right leading-snug min-w-0">
                 <div className="font-bold text-base text-slate-900 uppercase">
@@ -1431,8 +1703,14 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
 
             {/* 2. Area Konten Utama */}
             <div
-              className={`px-8 pb-2.5 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
-                isUltraDensePage4 ? 'gap-1.5' : isDensePage4 ? 'gap-2' : 'gap-2.5'
+              className={`relative z-10 px-8 pb-2 flex-1 min-h-0 flex flex-col justify-start overflow-hidden ${
+                isExtremePage4
+                  ? 'gap-1'
+                  : isUltraDensePage4
+                    ? 'gap-1.5'
+                    : isDensePage4
+                      ? 'gap-2'
+                      : 'gap-2.5'
               }`}
             >
               {/* C. MATA PELAJARAN DINIYAH */}
@@ -1444,50 +1722,92 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   C. MATA PELAJARAN DINIYAH
                 </div>
                 <table
-                  className={`w-full border-collapse leading-snug bg-white ${
-                    isUltraDensePage4 ? 'text-[9.5px]' : isDensePage4 ? 'text-[10px]' : 'text-[10.5px]'
+                  className={`w-full border-collapse bg-white ${
+                    isExtremePage4
+                      ? 'text-[9px] leading-tight'
+                      : isUltraDensePage4
+                        ? 'text-[9.5px] leading-snug'
+                        : isDensePage4
+                          ? 'text-[10px] leading-snug'
+                          : 'text-[10.5px] leading-snug'
                   }`}
                 >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[5%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         No
                       </th>
                       <th
                         className={`border border-slate-400 px-2 text-left w-[15%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Mata Pelajaran
                       </th>
                       <th
                         className={`border border-slate-400 px-2 text-left w-[19%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Kitab / Materi
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[7%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         KKM
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[8%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Nilai
                       </th>
                       <th
                         className={`border border-slate-400 px-2 text-left w-[46%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Deskripsi Capaian
@@ -1495,76 +1815,85 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {report.diniyah.map((d) => (
-                      <tr key={d.no}>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {d.no}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-2 font-semibold ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {d.mataPelajaran}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-2 ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {d.kitabMateri}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {d.kkm}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {d.nilai}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-2 text-slate-700 ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {d.deskripsi}
-                        </td>
-                      </tr>
-                    ))}
+                    {report.diniyah.map((d) => {
+                      const pad = isExtremePage4
+                        ? 'py-[2px]'
+                        : isUltraDensePage4
+                          ? 'py-[2.5px]'
+                          : isDensePage4
+                            ? 'py-[3px]'
+                            : 'py-1';
+                      return (
+                        <tr key={d.no} className="even:bg-[#F4FBF8]">
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
+                            {d.no}
+                          </td>
+                          <td className={`border border-slate-300 px-2 font-semibold ${pad}`}>
+                            {d.mataPelajaran}
+                          </td>
+                          <td className={`border border-slate-300 px-2 ${pad}`}>
+                            {d.kitabMateri}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
+                            {d.kkm}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${pad}`}>
+                            {d.nilai}
+                          </td>
+                          <td className={`border border-slate-300 px-2 text-slate-700 ${pad}`}>
+                            {d.deskripsi}
+                          </td>
+                        </tr>
+                      );
+                    })}
                     <tr className="bg-emerald-50 font-bold">
                       <td
                         className={`border border-slate-300 px-1.5 ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       />
                       <td
                         colSpan={3}
                         className={`border border-slate-300 px-2 text-center ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Rata-rata Nilai Diniyah
                       </td>
                       <td
                         className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         {diniyahAvg}
                       </td>
                       <td
                         className={`border border-slate-300 px-2 tabular-nums ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Predikat: {diniyahPredikat}
@@ -1583,57 +1912,105 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   D. SKILL DIGITAL
                 </div>
                 <table
-                  className={`w-full border-collapse leading-snug bg-white ${
-                    isUltraDensePage4 ? 'text-[9.5px]' : isDensePage4 ? 'text-[10px]' : 'text-[10.5px]'
+                  className={`w-full border-collapse bg-white ${
+                    isExtremePage4
+                      ? 'text-[9px] leading-tight'
+                      : isUltraDensePage4
+                        ? 'text-[9.5px] leading-snug'
+                        : isDensePage4
+                          ? 'text-[10px] leading-snug'
+                          : 'text-[10.5px] leading-snug'
                   }`}
                 >
                   <thead>
                     <tr className="bg-[#5E746C] text-white">
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[5%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         No
                       </th>
                       <th
                         className={`border border-slate-400 px-2 text-left w-[31%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Materi Skill
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[10%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         KKM
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[14%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Pengetahuan
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[14%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Keterampilan
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[14%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Nilai Akhir
                       </th>
                       <th
                         className={`border border-slate-400 px-1.5 text-center w-[12%] ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Predikat
@@ -1641,83 +2018,88 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {activeDigitalSkills.map((s) => (
-                      <tr key={`${s.no}-${s.materiSkill}`}>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.no}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-2 font-semibold ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.materiSkill}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.kkm}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.pengetahuan || '—'}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.keterampilan || '—'}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.nilaiAkhir || '—'}
-                        </td>
-                        <td
-                          className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${
-                            isDensePage4 ? 'py-[3px]' : 'py-1'
-                          }`}
-                        >
-                          {s.nilaiAkhir ? s.predikat : '—'}
-                        </td>
-                      </tr>
-                    ))}
+                    {activeDigitalSkills.map((s) => {
+                      const pad = isExtremePage4
+                        ? 'py-[2px]'
+                        : isUltraDensePage4
+                          ? 'py-[2.5px]'
+                          : isDensePage4
+                            ? 'py-[3px]'
+                            : 'py-1';
+                      return (
+                        <tr key={`${s.no}-${s.materiSkill}`} className="even:bg-[#F4FBF8]">
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
+                            {s.no}
+                          </td>
+                          <td className={`border border-slate-300 px-2 font-semibold ${pad}`}>
+                            {s.materiSkill}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
+                            {s.kkm}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
+                            {s.pengetahuan || '—'}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center tabular-nums ${pad}`}>
+                            {s.keterampilan || '—'}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${pad}`}>
+                            {s.nilaiAkhir || '—'}
+                          </td>
+                          <td className={`border border-slate-300 px-1.5 text-center font-bold tabular-nums ${pad}`}>
+                            {s.nilaiAkhir ? s.predikat : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
                     <tr className="bg-emerald-50 font-bold">
                       <td
                         className={`border border-slate-300 px-1.5 ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       />
                       <td
                         colSpan={4}
                         className={`border border-slate-300 px-2 text-center ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         Rata-rata Skill Digital
                       </td>
                       <td
                         className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         {digitalAvg}
                       </td>
                       <td
                         className={`border border-slate-300 px-1.5 text-center tabular-nums ${
-                          isDensePage4 ? 'py-[3px]' : 'py-1'
+                          isExtremePage4
+                            ? 'py-[2px]'
+                            : isUltraDensePage4
+                              ? 'py-[2.5px]'
+                              : isDensePage4
+                                ? 'py-[3px]'
+                                : 'py-1'
                         }`}
                       >
                         {digitalPredikat}
@@ -1736,39 +2118,43 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   >
                     E. KEHADIRAN
                   </div>
-                  <table className="w-full border-collapse text-[10px] leading-snug bg-white">
+                  <table
+                    className={`w-full border-collapse leading-snug bg-white ${
+                      isExtremePage4 ? 'text-[9.5px]' : 'text-[10px]'
+                    }`}
+                  >
                     <thead>
                       <tr className="bg-[#5E746C] text-white">
-                        <th className="border border-slate-400 py-[3.5px] px-2 text-left">
+                        <th className="border border-slate-400 py-[3px] px-2 text-left">
                           Keterangan
                         </th>
-                        <th className="border border-slate-400 py-[3.5px] px-2 text-center w-14">
+                        <th className="border border-slate-400 py-[3px] px-2 text-center w-14">
                           Hari
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal">
+                      <tr className="even:bg-[#F4FBF8]">
+                        <td className="border border-slate-300 py-[3px] px-2 font-normal">
                           Sakit
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.sakit}
                         </td>
                       </tr>
-                      <tr>
-                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal">
+                      <tr className="even:bg-[#F4FBF8]">
+                        <td className="border border-slate-300 py-[3px] px-2 font-normal">
                           Izin
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.izin}
                         </td>
                       </tr>
-                      <tr>
-                        <td className="border border-slate-300 py-[3.5px] px-2 font-normal">
+                      <tr className="even:bg-[#F4FBF8]">
+                        <td className="border border-slate-300 py-[3px] px-2 font-normal">
                           Alpa (tanpa keterangan)
                         </td>
-                        <td className="border border-slate-300 py-[3.5px] px-2 text-center font-bold tabular-nums">
+                        <td className="border border-slate-300 py-[3px] px-2 text-center font-bold tabular-nums">
                           {report.kehadiran.alpa}
                         </td>
                       </tr>
@@ -1785,11 +2171,13 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                   </div>
                   <div
                     className={`bg-white border border-slate-300 rounded-lg ${
-                      isUltraDensePage4
-                        ? 'p-2 text-[9.5px] leading-tight space-y-0.5'
-                        : isDensePage4
-                          ? 'p-2.5 text-[10px] leading-snug space-y-0.5'
-                          : 'p-2.5 text-[10.5px] leading-snug space-y-1'
+                      isExtremePage4
+                        ? 'p-1.5 text-[9px] leading-[1.24] space-y-0.5'
+                        : isUltraDensePage4
+                          ? 'p-2 text-[9.5px] leading-tight space-y-0.5'
+                          : isDensePage4
+                            ? 'p-2 text-[10px] leading-snug space-y-0.5'
+                            : 'p-2.5 text-[10.5px] leading-snug space-y-1'
                     }`}
                   >
                     <div>
@@ -1841,7 +2229,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
                     Math.min(130, Math.round(Number(tpl.stempelScalePct ?? 100)))
                   );
                   const stempelFactor = stempelScalePct / 100;
-                  const baseBox = isUltraDensePage4 ? 62 : 68;
+                  const baseBox = isExtremePage4 ? 54 : isUltraDensePage4 ? 60 : 68;
                   const ttdBoxHeightPx = Math.round(
                     baseBox * Math.max(0.85, Math.min(1.15, ttdFactor))
                   );
@@ -1974,14 +2362,16 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             ref={(el) => {
               pageRefs.current[4] = el;
             }}
-            className="rapor-a4-page rapor-document-arial w-[210mm] h-[296.5mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
+            className="report-page rapor-a4-page rapor-document-arial relative w-[210mm] h-[296mm] box-border flex flex-col text-slate-900 overflow-hidden shrink-0"
             style={{
               backgroundColor: theme.pageTint,
               fontFamily: 'Arial, Helvetica, sans-serif',
             }}
           >
+            <SoftCornerAccent />
+
             {/* 1. Kop Header Tetap */}
-            <div className="px-8 pt-5 pb-2.5 shrink-0">
+            <div className="relative z-10 px-8 pt-5 pb-2.5 shrink-0">
               <div className="flex items-center justify-between gap-4 border-b border-slate-300/80 pb-2.5">
                 <MdaLogo size="sm" customLogoUrl={tpl.customLogoUrl} />
                 <div className="text-right min-w-0 leading-snug">
@@ -1999,7 +2389,7 @@ export const PrintableReportView: React.FC<PrintableReportViewProps> = ({
             </div>
 
             {/* 2. Area Konten Utama */}
-            <div className="px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-2.5 overflow-hidden">
+            <div className="relative z-10 px-8 pb-3 flex-1 min-h-0 flex flex-col justify-start gap-2.5 overflow-hidden">
               {/* Judul Karya & Nama Pelajaran */}
               <div className="shrink-0 flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
